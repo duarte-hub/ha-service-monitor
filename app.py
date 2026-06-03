@@ -41,6 +41,10 @@ HA_TOKEN = os.environ.get("HA_TOKEN", "")
 POLL_INTERVAL        = int(os.environ.get("POLL_INTERVAL",        "30"))   # device ping loop
 HA_POLL_INTERVAL     = int(os.environ.get("HA_POLL_INTERVAL",     "30"))   # HA add-on status
 MERAKI_POLL_INTERVAL = int(os.environ.get("MERAKI_POLL_INTERVAL", "300"))  # Meraki API clients
+PING_COUNT:    int   = 1    # pings per check (-c N)
+PING_TIMEOUT:  int   = 2    # seconds per ping (-W N)
+PING_CONFIRMS: int   = 1    # consecutive failures before marking down / alerting
+PORT_TIMEOUT:  float = 3.0  # port connect timeout (s)
 
 # Email config
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
@@ -204,6 +208,7 @@ SCAN_PORTS    = os.environ.get("SCAN_PORTS", "22,80,443,8080,8123,1883,8883")
 
 _DEVICES_PATH = os.environ.get("DEVICES_PATH", "/data/devices.json")
 _devices: dict[str, dict] = {}
+_down_streak: dict[str, int] = {}   # consecutive down-ping counts per IP
 _devices_lock = threading.RLock()
 _scan_status: dict = {"state": "idle", "message": ""}
 
@@ -1376,7 +1381,7 @@ def _do_scan(network: str) -> None:
 
 def _ping_host(ip: str) -> tuple[bool, float | None]:
     try:
-        r = subprocess.run(["ping", "-c", "1", "-W", "2", ip],
+        r = subprocess.run(["ping", "-c", str(PING_COUNT), "-W", str(PING_TIMEOUT), ip],
                            capture_output=True, text=True, timeout=5)
         if r.returncode == 0:
             m = re.search(r"time=(\d+\.?\d*)", r.stdout)
@@ -1389,9 +1394,9 @@ def _ping_host(ip: str) -> tuple[bool, float | None]:
         log.debug("ping %s: error", ip)
         return False, None
 
-def _check_port(ip: str, port: int, timeout: float = 3.0) -> bool:
+def _check_port(ip: str, port: int, timeout: float = None) -> bool:
     try:
-        with socket.create_connection((ip, port), timeout=timeout):
+        with socket.create_connection((ip, port), timeout=timeout if timeout is not None else PORT_TIMEOUT):
             log.debug("port %s:%s: open", ip, port)
             return True
     except Exception:
@@ -2029,20 +2034,32 @@ def _ping_monitored() -> None:
         prev = dev.get("status", "unknown")
         up, latency = _ping_host(ip)
         now  = datetime.now(timezone.utc).isoformat()
+
+        if up:
+            _down_streak[ip] = 0
+        else:
+            _down_streak[ip] = _down_streak.get(ip, 0) + 1
+
+        confirmed_down = not up and _down_streak[ip] >= PING_CONFIRMS
+
         with _devices_lock:
             if ip not in _devices:
                 continue
-            _devices[ip]["status"]          = "up" if up else "down"
             _devices[ip]["ping_latency_ms"] = latency
             if up:
+                _devices[ip]["status"]    = "up"
                 _devices[ip]["last_seen"] = now
+            elif confirmed_down:
+                _devices[ip]["status"] = "down"
+            # while streak is building, leave status unchanged
+
         _record_history(ip, up, latency)
         label = dev.get("name") or dev.get("hostname") or ip
         mode  = dev.get("alert_mode") or "default"
-        log.debug("monitored %s (%s): %s", label, ip, "up" if up else "down")
-        if prev == "up" and not up:
+        log.debug("monitored %s (%s): %s (streak=%d)", label, ip, "up" if up else "down", _down_streak.get(ip, 0))
+        if confirmed_down and prev != "down":
             maybe_alert(f"device_{ip}", f"{label} unreachable", f"{ip} is not responding to ping", mode=mode)
-        elif prev == "down" and up:
+        elif up and prev == "down":
             log.info("Device %s (%s) is back online", label, ip)
             if notify_recovery:
                 maybe_alert(f"device_{ip}_recovery", f"{label} back online", f"{ip} is responding again", mode=mode)
@@ -2847,6 +2864,11 @@ _CONFIG_FIELDS = {
     "poll_interval":          {"label": "Device ping interval (s)",         "default": str(POLL_INTERVAL)},
     "ha_poll_interval":       {"label": "HA add-on poll interval (s)",      "default": str(HA_POLL_INTERVAL)},
     "meraki_poll_interval":   {"label": "Meraki API poll interval (s)",     "default": str(MERAKI_POLL_INTERVAL)},
+    # Ping / port check tuning
+    "ping_count":             {"label": "Pings per check",                  "default": "1"},
+    "ping_timeout":           {"label": "Per-ping wait timeout (s)",        "default": "2"},
+    "ping_confirms":          {"label": "Consecutive failures before alert","default": "1"},
+    "port_timeout":           {"label": "Port check connect timeout (s)",   "default": "3"},
     # Sync
     "peer_url":               {"label": "Peer instance URL",               "default": ""},
     "alert_role":             {"label": "Alert role",                      "default": "standalone"},
@@ -2960,6 +2982,7 @@ def _apply_config(data: dict) -> None:
     global ALERT_TITLE, notify_recovery, new_device_alerts, MERAKI_API_KEY, MERAKI_NETWORK_ID, SCAN_PORTS, PEER_URL, ALERT_ROLE, AUTO_SYNC_PEER, SNMP_COMMUNITY, SNMP_SWITCHES, SNMP_BRIDGE_SCAN_INTERVAL
     global ARUBA_CENTRAL_API_URL, ARUBA_CENTRAL_API_TOKEN, ARUBA_CENTRAL_POLL_INTERVAL
     global POLL_INTERVAL, HA_POLL_INTERVAL, MERAKI_POLL_INTERVAL
+    global PING_COUNT, PING_TIMEOUT, PING_CONFIRMS, PORT_TIMEOUT
     if "ha_url"               in data: HA_URL               = data["ha_url"]       or HA_URL
     if "ha_token"             in data: HA_TOKEN             = data["ha_token"]     or HA_TOKEN
     if "notify_service"       in data: NOTIFY_SERVICE        = data["notify_service"]
@@ -3002,6 +3025,10 @@ def _apply_config(data: dict) -> None:
     if "poll_interval"          in data: POLL_INTERVAL          = int(data["poll_interval"]        or 30)
     if "ha_poll_interval"       in data: HA_POLL_INTERVAL       = int(data["ha_poll_interval"]     or 30)
     if "meraki_poll_interval"   in data: MERAKI_POLL_INTERVAL   = int(data["meraki_poll_interval"] or 300)
+    if "ping_count"             in data: PING_COUNT             = max(1, int(data["ping_count"]    or 1))
+    if "ping_timeout"           in data: PING_TIMEOUT           = max(1, int(data["ping_timeout"]  or 2))
+    if "ping_confirms"          in data: PING_CONFIRMS          = max(1, int(data["ping_confirms"] or 1))
+    if "port_timeout"           in data: PORT_TIMEOUT           = max(1.0, float(data["port_timeout"] or 3))
     if "peer_url"               in data: PEER_URL               = data["peer_url"]                 or ""
     if "alert_role"             in data: ALERT_ROLE             = data["alert_role"]               or "standalone"
     if "auto_sync_peer"         in data: AUTO_SYNC_PEER         = str(data["auto_sync_peer"]).lower() in ("true", "1", "yes")

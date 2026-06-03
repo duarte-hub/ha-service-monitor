@@ -278,10 +278,34 @@
 <div class="pane" id="network">
   <div class="sub">
     <div class="sub-label">Device Polling</div>
-    <div class="field" style="max-width:200px">
-      <label>Ping interval (seconds)</label>
-      <input type="number" id="poll_interval" min="5" placeholder="30">
-      <div class="hint">How often monitored devices are pinged and port-checked.</div>
+    <div class="grid3" style="max-width:620px">
+      <div class="field" style="margin:0">
+        <label>Ping interval (seconds)</label>
+        <input type="number" id="poll_interval" min="5" placeholder="30">
+        <div class="hint">How often devices are checked.</div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>Pings per check</label>
+        <input type="number" id="ping_count" min="1" max="5" placeholder="1">
+        <div class="hint">Packets sent each cycle (-c N).</div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>Per-ping timeout (s)</label>
+        <input type="number" id="ping_timeout" min="1" max="10" placeholder="2">
+        <div class="hint">Wait per packet (-W N).</div>
+      </div>
+    </div>
+    <div class="grid2" style="max-width:414px;margin-top:14px">
+      <div class="field" style="margin:0">
+        <label>Offline confirms before alert</label>
+        <input type="number" id="ping_confirms" min="1" max="10" placeholder="1">
+        <div class="hint">Consecutive failures needed to mark a device down.</div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>Port check timeout (s)</label>
+        <input type="number" id="port_timeout" min="1" max="30" placeholder="3">
+        <div class="hint">TCP connect timeout per port probe.</div>
+      </div>
     </div>
   </div>
   <div class="sub">
@@ -662,7 +686,11 @@
 
       set('scan_ports',    d.scan_ports    || '22,80,443,8080,8123,1883,8883');
       set('snmp_community', d.snmp_community || 'public');
-      set('poll_interval', d.poll_interval || '30');
+      set('poll_interval',  d.poll_interval  || '30');
+      set('ping_count',     d.ping_count     || '1');
+      set('ping_timeout',   d.ping_timeout   || '2');
+      set('ping_confirms',  d.ping_confirms  || '1');
+      set('port_timeout',   d.port_timeout   || '3');
       try { _snmpSwitches = JSON.parse(d.snmp_switches || '[]'); } catch(e) { _snmpSwitches = []; }
       renderSwitches();
       set('snmp_bridge_scan_interval', d.snmp_bridge_scan_interval || '60');
@@ -936,7 +964,8 @@
   function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
   async function saveScan() {
-    await post({scan_ports: val('scan_ports'), poll_interval: val('poll_interval'), snmp_community: val('snmp_community'), snmp_switches: JSON.stringify(_snmpSwitches), snmp_bridge_scan_interval: val('snmp_bridge_scan_interval')});
+    await post({scan_ports: val('scan_ports'), poll_interval: val('poll_interval'), snmp_community: val('snmp_community'), snmp_switches: JSON.stringify(_snmpSwitches), snmp_bridge_scan_interval: val('snmp_bridge_scan_interval'),
+                ping_count: val('ping_count'), ping_timeout: val('ping_timeout'), ping_confirms: val('ping_confirms'), port_timeout: val('port_timeout')});
     flash('scan-status', 'Saved', 'ok');
   }
   async function rescanBridges() {
