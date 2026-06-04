@@ -45,6 +45,8 @@ PING_COUNT:    int   = 1    # pings per check (-c N)
 PING_TIMEOUT:  int   = 2    # seconds per ping (-W N)
 PING_CONFIRMS: int   = 1    # consecutive failures before marking down / alerting
 PORT_TIMEOUT:  float = 3.0  # port connect timeout (s)
+PORT_INTERVAL: int   = 30   # seconds between port checks (independent of ping interval)
+PORT_CONFIRMS: int   = 1    # consecutive port failures before alerting
 
 # Email config
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
@@ -208,7 +210,9 @@ SCAN_PORTS    = os.environ.get("SCAN_PORTS", "22,80,443,8080,8123,1883,8883")
 
 _DEVICES_PATH = os.environ.get("DEVICES_PATH", "/data/devices.json")
 _devices: dict[str, dict] = {}
-_down_streak: dict[str, int] = {}   # consecutive down-ping counts per IP
+_down_streak: dict[str, int] = {}       # consecutive down-ping counts per IP
+_port_down_streak: dict[str, int] = {}  # consecutive closed counts per "ip:port"
+_last_port_check: float = 0.0           # epoch time of last port check pass
 _devices_lock = threading.RLock()
 _scan_status: dict = {"state": "idle", "message": ""}
 
@@ -2026,6 +2030,16 @@ def _history_buckets(ip: str) -> dict:
     }
 
 
+def _last_port_check_due() -> bool:
+    global _last_port_check
+    import time as _time
+    now = _time.monotonic()
+    if now - _last_port_check >= PORT_INTERVAL:
+        _last_port_check = now
+        return True
+    return False
+
+
 def _ping_monitored() -> None:
     with _devices_lock:
         targets = [d.copy() for d in _devices.values() if d.get("monitored")]
@@ -2065,17 +2079,24 @@ def _ping_monitored() -> None:
                 maybe_alert(f"device_{ip}_recovery", f"{label} back online", f"{ip} is responding again", mode=mode)
 
         ports = dev.get("ports") or []
-        if ports:
+        if ports and _last_port_check_due():
             prev_ps = dev.get("port_status", {})
             new_ps  = {str(p): _check_port(ip, p) for p in ports}
             with _devices_lock:
                 if ip in _devices:
                     _devices[ip]["port_status"] = new_ps
             for p_str, port_up in new_ps.items():
+                key = f"{ip}:{p_str}"
+                if port_up:
+                    _port_down_streak[key] = 0
+                else:
+                    _port_down_streak[key] = _port_down_streak.get(key, 0) + 1
+                confirmed_closed = not port_up and _port_down_streak[key] >= PORT_CONFIRMS
                 prev_up = prev_ps.get(p_str)
-                if prev_up is True and not port_up:
+                if confirmed_closed and prev_up is not False:
+                    log.debug("port %s streak=%d", key, _port_down_streak[key])
                     maybe_alert(f"port_{ip}_{p_str}", f"{label} port {p_str} closed", f"{ip}:{p_str} is not responding", mode=mode)
-                elif prev_up is False and port_up:
+                elif port_up and prev_up is False:
                     log.info("Port %s:%s back online", ip, p_str)
                     if notify_recovery:
                         maybe_alert(f"port_{ip}_{p_str}_recovery", f"{label} port {p_str} open", f"{ip}:{p_str} is responding again", mode=mode)
@@ -2869,6 +2890,8 @@ _CONFIG_FIELDS = {
     "ping_timeout":           {"label": "Per-ping wait timeout (s)",        "default": "2"},
     "ping_confirms":          {"label": "Consecutive failures before alert","default": "1"},
     "port_timeout":           {"label": "Port check connect timeout (s)",   "default": "3"},
+    "port_interval":          {"label": "Port check interval (s)",           "default": "30"},
+    "port_confirms":          {"label": "Consecutive port failures before alert", "default": "1"},
     # Sync
     "peer_url":               {"label": "Peer instance URL",               "default": ""},
     "alert_role":             {"label": "Alert role",                      "default": "standalone"},
@@ -2982,7 +3005,7 @@ def _apply_config(data: dict) -> None:
     global ALERT_TITLE, notify_recovery, new_device_alerts, MERAKI_API_KEY, MERAKI_NETWORK_ID, SCAN_PORTS, PEER_URL, ALERT_ROLE, AUTO_SYNC_PEER, SNMP_COMMUNITY, SNMP_SWITCHES, SNMP_BRIDGE_SCAN_INTERVAL
     global ARUBA_CENTRAL_API_URL, ARUBA_CENTRAL_API_TOKEN, ARUBA_CENTRAL_POLL_INTERVAL
     global POLL_INTERVAL, HA_POLL_INTERVAL, MERAKI_POLL_INTERVAL
-    global PING_COUNT, PING_TIMEOUT, PING_CONFIRMS, PORT_TIMEOUT
+    global PING_COUNT, PING_TIMEOUT, PING_CONFIRMS, PORT_TIMEOUT, PORT_INTERVAL, PORT_CONFIRMS
     if "ha_url"               in data: HA_URL               = data["ha_url"]       or HA_URL
     if "ha_token"             in data: HA_TOKEN             = data["ha_token"]     or HA_TOKEN
     if "notify_service"       in data: NOTIFY_SERVICE        = data["notify_service"]
@@ -3029,6 +3052,8 @@ def _apply_config(data: dict) -> None:
     if "ping_timeout"           in data: PING_TIMEOUT           = max(1, int(data["ping_timeout"]  or 2))
     if "ping_confirms"          in data: PING_CONFIRMS          = max(1, int(data["ping_confirms"] or 1))
     if "port_timeout"           in data: PORT_TIMEOUT           = max(1.0, float(data["port_timeout"] or 3))
+    if "port_interval"          in data: PORT_INTERVAL          = max(5, int(data["port_interval"]   or 30))
+    if "port_confirms"          in data: PORT_CONFIRMS          = max(1, int(data["port_confirms"]   or 1))
     if "peer_url"               in data: PEER_URL               = data["peer_url"]                 or ""
     if "alert_role"             in data: ALERT_ROLE             = data["alert_role"]               or "standalone"
     if "auto_sync_peer"         in data: AUTO_SYNC_PEER         = str(data["auto_sync_peer"]).lower() in ("true", "1", "yes")

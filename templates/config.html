@@ -307,6 +307,18 @@
         <div class="hint">TCP connect timeout per port probe.</div>
       </div>
     </div>
+    <div class="grid3" style="max-width:620px;margin-top:14px">
+      <div class="field" style="margin:0">
+        <label>Port check interval (s)</label>
+        <input type="number" id="port_interval" min="5" placeholder="30">
+        <div class="hint">How often ports are checked (independent of ping interval).</div>
+      </div>
+      <div class="field" style="margin:0">
+        <label>Port confirms before alert</label>
+        <input type="number" id="port_confirms" min="1" max="10" placeholder="1">
+        <div class="hint">Consecutive closed checks needed before alerting.</div>
+      </div>
+    </div>
   </div>
   <div class="sub">
     <div class="sub-label">Port Scan</div>
@@ -691,6 +703,8 @@
       set('ping_timeout',   d.ping_timeout   || '2');
       set('ping_confirms',  d.ping_confirms  || '1');
       set('port_timeout',   d.port_timeout   || '3');
+      set('port_interval',  d.port_interval  || '30');
+      set('port_confirms',  d.port_confirms  || '1');
       try { _snmpSwitches = JSON.parse(d.snmp_switches || '[]'); } catch(e) { _snmpSwitches = []; }
       renderSwitches();
       set('snmp_bridge_scan_interval', d.snmp_bridge_scan_interval || '60');
@@ -965,7 +979,8 @@
 
   async function saveScan() {
     await post({scan_ports: val('scan_ports'), poll_interval: val('poll_interval'), snmp_community: val('snmp_community'), snmp_switches: JSON.stringify(_snmpSwitches), snmp_bridge_scan_interval: val('snmp_bridge_scan_interval'),
-                ping_count: val('ping_count'), ping_timeout: val('ping_timeout'), ping_confirms: val('ping_confirms'), port_timeout: val('port_timeout')});
+                ping_count: val('ping_count'), ping_timeout: val('ping_timeout'), ping_confirms: val('ping_confirms'),
+                port_timeout: val('port_timeout'), port_interval: val('port_interval'), port_confirms: val('port_confirms')});
     flash('scan-status', 'Saved', 'ok');
   }
   async function rescanBridges() {
