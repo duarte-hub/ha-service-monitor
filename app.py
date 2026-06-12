@@ -46,7 +46,8 @@ PING_TIMEOUT:  int   = 2    # seconds per ping (-W N)
 PING_CONFIRMS: int   = 1    # consecutive failures before marking down / alerting
 PORT_TIMEOUT:  float = 3.0  # port connect timeout (s)
 PORT_INTERVAL: int   = 30   # seconds between port checks (independent of ping interval)
-PORT_CONFIRMS: int   = 1    # consecutive port failures before alerting
+PORT_CONFIRMS:    int   = 1    # consecutive port failures before alerting
+SERVICE_CONFIRMS: int   = 1    # consecutive service failures before alerting
 
 # Email config
 SMTP_HOST = os.environ.get("SMTP_HOST", "")
@@ -210,8 +211,9 @@ SCAN_PORTS    = os.environ.get("SCAN_PORTS", "22,80,443,8080,8123,1883,8883")
 
 _DEVICES_PATH = os.environ.get("DEVICES_PATH", "/data/devices.json")
 _devices: dict[str, dict] = {}
-_down_streak: dict[str, int] = {}       # consecutive down-ping counts per IP
-_port_down_streak: dict[str, int] = {}  # consecutive closed counts per "ip:port"
+_down_streak: dict[str, int] = {}         # consecutive down-ping counts per IP
+_port_down_streak: dict[str, int] = {}   # consecutive closed counts per "ip:port"
+_service_down_streak: dict[str, int] = {}  # consecutive down counts per service name
 _last_port_check: float = 0.0           # epoch time of last port check pass
 _devices_lock = threading.RLock()
 _scan_status: dict = {"state": "idle", "message": ""}
@@ -2892,6 +2894,7 @@ _CONFIG_FIELDS = {
     "port_timeout":           {"label": "Port check connect timeout (s)",   "default": "3"},
     "port_interval":          {"label": "Port check interval (s)",           "default": "30"},
     "port_confirms":          {"label": "Consecutive port failures before alert", "default": "1"},
+    "service_confirms":       {"label": "Consecutive service failures before alert", "default": "1"},
     # Sync
     "peer_url":               {"label": "Peer instance URL",               "default": ""},
     "alert_role":             {"label": "Alert role",                      "default": "standalone"},
@@ -3005,7 +3008,7 @@ def _apply_config(data: dict) -> None:
     global ALERT_TITLE, notify_recovery, new_device_alerts, MERAKI_API_KEY, MERAKI_NETWORK_ID, SCAN_PORTS, PEER_URL, ALERT_ROLE, AUTO_SYNC_PEER, SNMP_COMMUNITY, SNMP_SWITCHES, SNMP_BRIDGE_SCAN_INTERVAL
     global ARUBA_CENTRAL_API_URL, ARUBA_CENTRAL_API_TOKEN, ARUBA_CENTRAL_POLL_INTERVAL
     global POLL_INTERVAL, HA_POLL_INTERVAL, MERAKI_POLL_INTERVAL
-    global PING_COUNT, PING_TIMEOUT, PING_CONFIRMS, PORT_TIMEOUT, PORT_INTERVAL, PORT_CONFIRMS
+    global PING_COUNT, PING_TIMEOUT, PING_CONFIRMS, PORT_TIMEOUT, PORT_INTERVAL, PORT_CONFIRMS, SERVICE_CONFIRMS
     if "ha_url"               in data: HA_URL               = data["ha_url"]       or HA_URL
     if "ha_token"             in data: HA_TOKEN             = data["ha_token"]     or HA_TOKEN
     if "notify_service"       in data: NOTIFY_SERVICE        = data["notify_service"]
@@ -3054,6 +3057,7 @@ def _apply_config(data: dict) -> None:
     if "port_timeout"           in data: PORT_TIMEOUT           = max(1.0, float(data["port_timeout"] or 3))
     if "port_interval"          in data: PORT_INTERVAL          = max(5, int(data["port_interval"]   or 30))
     if "port_confirms"          in data: PORT_CONFIRMS          = max(1, int(data["port_confirms"]   or 1))
+    if "service_confirms"       in data: SERVICE_CONFIRMS       = max(1, int(data["service_confirms"] or 1))
     if "peer_url"               in data: PEER_URL               = data["peer_url"]                 or ""
     if "alert_role"             in data: ALERT_ROLE             = data["alert_role"]               or "standalone"
     if "auto_sync_peer"         in data: AUTO_SYNC_PEER         = str(data["auto_sync_peer"]).lower() in ("true", "1", "yes")
@@ -3574,9 +3578,15 @@ def poll_once():
                     result["detail"] = new_detail
 
         services[name] = result
-        if not result["ok"] and result["status"] != "not_installed":
-            maybe_alert(f"addon_{name}", f"{name} is DOWN", result["detail"])
-            log.warning("Add-on %s: %s", name, result["detail"])
+        if result["status"] == "not_installed":
+            _service_down_streak[name] = 0
+        elif result["ok"]:
+            _service_down_streak[name] = 0
+        else:
+            _service_down_streak[name] = _service_down_streak.get(name, 0) + 1
+            if _service_down_streak[name] >= SERVICE_CONFIRMS:
+                maybe_alert(f"addon_{name}", f"{name} is DOWN", result["detail"])
+            log.warning("Add-on %s: %s (streak=%d)", name, result["detail"], _service_down_streak[name])
 
     # 3. Update shared state
     with state_lock:
