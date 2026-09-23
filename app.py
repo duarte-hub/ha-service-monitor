@@ -5682,14 +5682,28 @@ def api_update_z2m():
     def _do_update():
         import traceback
         try:
-            # Step 1 — backup current options
+            # Step 1 — backup current options. If a previous run was interrupted after
+            # uninstalling but before reinstalling, the addon may already be gone — fall
+            # back to the existing backup file instead of hard-failing.
             _set("running", "Backing up Z2M Edge config…")
-            info = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
-            saved_options = info.get("options", {})
-            if not saved_options:
-                raise RuntimeError(f"Could not read addon options — full info: {info}")
-            _dbg(f"Addon state: {info.get('state')}, version: {info.get('version')}")
-            _dbg(f"Options: {json.dumps(saved_options)}")
+            saved_options = None
+            try:
+                info = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
+                saved_options = info.get("options", {})
+                if not saved_options:
+                    raise RuntimeError(f"Could not read addon options — full info: {info}")
+                _dbg(f"Addon state: {info.get('state')}, version: {info.get('version')}")
+                _dbg(f"Options: {json.dumps(saved_options)}")
+            except Exception as ie:
+                _dbg(f"Could not read live addon info ({ie}) — addon may already be "
+                     f"uninstalled from a prior interrupted run; trying existing backup file")
+                if os.path.exists(Z2M_BACKUP_PATH):
+                    with open(Z2M_BACKUP_PATH) as fh:
+                        saved_options = json.load(fh).get("options")
+                    _dbg(f"Loaded options from existing backup: {json.dumps(saved_options) if saved_options else None}")
+                if not saved_options:
+                    raise RuntimeError(f"Addon not found and no usable backup at {Z2M_BACKUP_PATH}: {ie}")
+
             try:
                 os.makedirs(os.path.dirname(Z2M_BACKUP_PATH), exist_ok=True)
                 with open(Z2M_BACKUP_PATH, "w") as fh:
@@ -5699,16 +5713,31 @@ def api_update_z2m():
             except Exception as be:
                 _dbg(f"WARNING: could not write backup file: {be}")
 
-            # Step 2 — uninstall
+            # Step 2 — uninstall (tolerate it already being gone)
             _set("running", "Uninstalling Z2M Edge…")
-            uninstall_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/uninstall")
-            _dbg(f"Uninstall result: {uninstall_result}")
-            time.sleep(3)
+            try:
+                uninstall_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/uninstall")
+                _dbg(f"Uninstall result: {uninstall_result}")
+                time.sleep(3)
+            except Exception as ue:
+                _dbg(f"Uninstall call failed ({ue}) — addon likely already uninstalled, continuing")
 
-            # Step 3 — refresh store; give repos time to fetch before install
+            # Step 3 — refresh store; best-effort only. Supervisor's /store/reload
+            # occasionally returns a generic unknown_error even when the store is fine,
+            # and the store almost always already has the latest version cached — so
+            # don't let this abort the whole update.
             _set("running", "Refreshing add-on store…")
-            reload_result = _ws_sup("POST", "/store/reload")
-            _dbg(f"Store reload result: {reload_result}")
+            for reload_attempt in range(2):
+                try:
+                    reload_result = _ws_sup("POST", "/store/reload")
+                    _dbg(f"Store reload result: {reload_result}")
+                    break
+                except Exception as rle:
+                    _dbg(f"Store reload attempt {reload_attempt + 1} failed: {rle}")
+                    if reload_attempt == 0:
+                        time.sleep(5)
+                    else:
+                        _dbg("Continuing without a successful store reload")
             _dbg("Waiting 30 s for store cache to warm…")
             time.sleep(30)
 
