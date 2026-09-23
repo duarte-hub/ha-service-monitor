@@ -5689,6 +5689,15 @@ def api_update_z2m():
             saved_options = None
             try:
                 info = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
+                # When the addon isn't actually installed, Supervisor still returns
+                # success=True here but with store-default options (version=None,
+                # installed=False/absent, empty schema fields) — that's NOT real config
+                # and must not be trusted as a backup source.
+                if info.get("version") is None or info.get("installed") is False:
+                    raise RuntimeError(
+                        f"Addon not actually installed (state={info.get('state')}, "
+                        f"version={info.get('version')}) — info reflects store defaults, not real config"
+                    )
                 saved_options = info.get("options", {})
                 if not saved_options:
                     raise RuntimeError(f"Could not read addon options — full info: {info}")
