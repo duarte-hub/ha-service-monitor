@@ -3380,13 +3380,19 @@ def _fetch_z2m_bridge_info(mqtt_prefix: str) -> dict:
 
 
 def get_z2m_bridge_info(mqtt_prefix: str) -> dict:
-    """Return cached Z2M bridge info, refreshing when stale."""
+    """Return cached Z2M bridge info, refreshing when stale.
+
+    Empty results aren't cached — a freshly (re)started Z2M instance may not
+    have published its retained bridge/info message yet, and we don't want
+    a one-off "not ready" read to block correct data for the full TTL.
+    """
     now = time.time()
     cached = _z2m_bridge_cache.get(mqtt_prefix)
     if cached and now - cached[0] < _Z2M_BRIDGE_CACHE_TTL:
         return cached[1]
     info = _fetch_z2m_bridge_info(mqtt_prefix)
-    _z2m_bridge_cache[mqtt_prefix] = (now, info)
+    if info:
+        _z2m_bridge_cache[mqtt_prefix] = (now, info)
     return info
 
 
