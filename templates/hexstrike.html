@@ -110,6 +110,12 @@
     .findings-scanning { font-size:.76rem; color:#a5b4fc; animation:hs-pulse 1.2s ease-in-out infinite; }
 
     .empty-msg { text-align:center; padding:60px 24px; color:var(--muted); font-size:.9rem; }
+    @media (max-width:720px) {
+      .toolbar { padding:12px; }
+      .toolbar input { width:100%; }
+      .content { padding:12px; }
+      .result-grid { grid-template-columns:1fr; }
+    }
   </style>
 {% endblock %}
 {% block content %}
@@ -140,9 +146,31 @@
   let _configured = false;
   let _pollTimer = null;
 
+  // POST helper: resolves to the JSON body, or {ok:false,error} if the request itself fails
+  async function _post(url, body) {
+    try {
+      const opts = body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {method:'POST'};
+      return await fetch(url, opts).then(r => r.json());
+    } catch(e) { return {ok:false, error:'request failed — ' + e.message}; }
+  }
+
+  let _loadFailed = false;
   async function load() {
-    const d = await fetch('/api/hexstrike/results').then(r => r.json());
-    _results          = d.results           || {};
+    let d;
+    try {
+      d = await fetch('/api/hexstrike/results').then(r => r.json());
+    } catch(e) {
+      // Keep whatever is on screen; only show the error state if nothing has loaded yet
+      if (!_loadFailed) toast('HexStrike: could not load results — ' + e.message, 'err');
+      _loadFailed = true;
+      const empty = document.getElementById('empty');
+      if (empty) empty.textContent = 'Could not load results. Retrying…';
+      clearTimeout(_pollTimer);
+      _pollTimer = setTimeout(load, 5000);
+      return;
+    }
+    _loadFailed = false;
+    _results         = d.results           || {};
     _scanning         = new Set(d.scanning         || []);
     _nucleiScanning   = new Set(d.nuclei_scanning  || []);
     _niktoScanning    = new Set(d.nikto_scanning   || []);
@@ -168,15 +196,15 @@
   async function scanAll() {
     const btn = document.getElementById('btn-scan-all');
     btn.disabled = true;
-    const d = await fetch('/api/hexstrike/scan_all', {method:'POST'}).then(r => r.json());
-    if (!d.ok) { alert('HexStrike: ' + (d.error || 'error')); btn.disabled = false; return; }
+    const d = await _post('/api/hexstrike/scan_all');
+    if (!d.ok) { toast('HexStrike: ' + (d.error || 'error'), 'err'); btn.disabled = false; return; }
     await load();
     btn.disabled = false;
   }
 
   async function rescan(ip) {
-    const d = await fetch('/api/hexstrike/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ip})}).then(r => r.json());
-    if (!d.ok) { alert('HexStrike: ' + (d.error || 'error')); return; }
+    const d = await _post('/api/hexstrike/scan', {ip});
+    if (!d.ok) { toast('HexStrike: ' + (d.error || 'error'), 'err'); return; }
     await load();
   }
 
@@ -187,8 +215,8 @@
   }
 
   async function _runTool(tool, ip, scanSet) {
-    const d = await fetch(`/api/hexstrike/${tool}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ip})}).then(r => r.json());
-    if (!d.ok) { alert(`${tool}: ` + (d.error || 'error')); return; }
+    const d = await _post(`/api/hexstrike/${tool}`, {ip});
+    if (!d.ok) { toast(`${tool}: ` + (d.error || 'error'), 'err'); return; }
     scanSet.add(ip);
     render();
     schedulePoll();

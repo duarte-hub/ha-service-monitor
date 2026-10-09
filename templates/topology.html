@@ -45,6 +45,11 @@
     #tip .badge.down { background:rgba(229,57,53,.2);  color:#e53935; }
     #tip .badge.unk  { background:rgba(75,85,99,.3);   color:#9b9b9b; }
     #tip .badge.inf  { background:rgba(3,169,244,.2);  color:#03a9f4; }
+    @media (max-width:720px) {
+      .toolbar, .legend { flex-wrap:wrap; gap:6px 12px; }
+      .toolbar input { flex:1; min-width:120px; width:auto; }
+      .legend .hint { display:none; }
+    }
   </style>
 {% endblock %}
 {% block content %}
@@ -408,7 +413,14 @@
   }
 
   async function init() {
-    const data = await (await fetch('/api/topology')).json();
+    let data;
+    try {
+      data = await (await fetch('/api/topology')).json();
+    } catch(e) {
+      document.getElementById('stat').textContent = 'Failed to load topology';
+      toast('Could not load topology — ' + e.message, 'err');
+      return;
+    }
     _nodes = data.nodes || [];
     _edges = data.edges || [];
 

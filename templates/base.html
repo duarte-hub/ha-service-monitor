@@ -33,6 +33,24 @@
     .topbar-right { display:flex; align-items:center; gap:14px; font-size:.82rem; flex-shrink:0; }
     .live-dot { width:6px; height:6px; background:rgba(255,255,255,.8); border-radius:50%; animation:pulse 2s infinite; }
     @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.35;transform:scale(.7)} }
+    .live-dot.stale { background:#ffcc80; animation:none; box-shadow:0 0 0 3px rgba(255,204,128,.3); }
+
+    /* ── Toasts ──────────────────────────────────────────────────────────── */
+    #toasts { position:fixed; bottom:20px; right:20px; z-index:200; display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none; max-width:calc(100vw - 40px); }
+    .toast { pointer-events:auto; background:#23262f; border:1px solid var(--border); border-left:3px solid var(--primary); border-radius:8px; padding:10px 14px; font-size:.82rem; color:var(--text); box-shadow:0 6px 20px rgba(0,0,0,.45); max-width:420px; cursor:pointer; overflow-wrap:anywhere; opacity:0; transform:translateY(6px); transition:opacity .18s, transform .18s; }
+    .toast.show { opacity:1; transform:none; }
+    .toast.ok  { border-left-color:var(--green); }
+    .toast.err { border-left-color:var(--red); }
+
+    /* ── Narrow screens ──────────────────────────────────────────────────── */
+    .table-scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+    @media (max-width:900px) {
+      .topbar { height:auto; min-height:52px; flex-wrap:wrap; gap:0 14px; padding:0 14px; }
+      .topbar-left { height:48px; flex:1; }
+      .topbar-right { height:48px; }
+      .topbar-nav { order:3; flex-basis:100%; margin-left:0; padding-bottom:8px; scrollbar-width:none; }
+      .topbar-nav::-webkit-scrollbar { display:none; }
+    }
   </style>
   {% block head %}{% endblock %}
 </head>
@@ -64,6 +82,28 @@
   {% set topbar_right %}{% block topbar_right %}{% endblock %}{% endset %}
   {% if topbar_right|trim %}<div class="topbar-right">{{ topbar_right }}</div>{% endif %}
 </div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+  // Shared feedback helpers — available to every page's own script.
+  function toast(msg, type) {
+    const el = document.createElement('div');
+    el.className = 'toast ' + (type || '');
+    el.textContent = msg;
+    const close = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 200); };
+    el.onclick = close;
+    document.getElementById('toasts').appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(close, type === 'err' ? 8000 : 4000);
+  }
+  // Reflect whether the page's background refresh is succeeding on the top-bar dot.
+  function setLive(ok) {
+    const dot = document.querySelector('.live-dot');
+    if (!dot) return;
+    dot.classList.toggle('stale', !ok);
+    dot.title = ok ? 'Live' : 'Last refresh failed — showing stale data';
+  }
+</script>
 
 {% block content %}{% endblock %}
 </body>

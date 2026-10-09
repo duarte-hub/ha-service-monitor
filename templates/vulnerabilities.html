@@ -126,6 +126,13 @@
     .log-lvl.error   { color:var(--red); }
     .log-msg { color:var(--text); word-break:break-all; }
     .log-msg .ip-tag { color:var(--primary); font-weight:600; }
+    @media (max-width:720px) {
+      .page { padding:14px 12px; }
+      .summary { gap:8px; }
+      .scard { flex:1; min-width:86px; padding:10px 8px; }
+      .actions { margin-left:0; width:100%; justify-content:space-between; }
+      .card { overflow-x:auto; }
+    }
   </style>
 {% endblock %}
 {% block content %}

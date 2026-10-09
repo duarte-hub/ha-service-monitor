@@ -60,6 +60,27 @@
     .device-table td { padding:9px 12px; border-bottom:1px solid var(--border2); font-size:.84rem; vertical-align:middle; }
     .device-table tr:last-child td { border-bottom:none; }
     .device-table tbody tr:hover td { background:rgba(255,255,255,.022); }
+    .card.table-scroll { overflow-x:auto; }
+    .th-sort { background:none; border:none; color:inherit; font:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; padding:0; display:inline-flex; align-items:center; gap:4px; }
+    .th-sort:hover { color:var(--text); }
+    .th-sort::after { content:'↕'; opacity:.4; }
+    th[aria-sort] .th-sort { color:var(--text); }
+    th[aria-sort="ascending"]  .th-sort::after { content:'↑'; opacity:1; color:var(--primary); }
+    th[aria-sort="descending"] .th-sort::after { content:'↓'; opacity:1; color:var(--primary); }
+    .device-filter { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:.8rem; padding:5px 10px; width:220px; font-family:inherit; }
+    .device-filter:focus { outline:none; border-color:var(--primary); }
+    .device-count { font-size:.75rem; color:var(--muted); white-space:nowrap; }
+
+    @media (max-width:820px) {
+      .stats-bar { padding:0 12px; overflow-x:auto; }
+      .stat { padding:9px 16px; }
+      .content { padding:14px 12px; }
+      .section-hdr { flex-wrap:wrap; }
+      .device-filter { flex:1; min-width:140px; width:auto; }
+      .scan-bar { flex-wrap:wrap; }
+      .scan-bar input { flex-basis:calc(100% - 30px); }
+      .device-table { min-width:900px; }
+    }
 
     /* ── Status dot ──────────────────────────────────────────────────────── */
     .dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
@@ -277,6 +298,8 @@
 <!-- Network Devices -->
 <div class="section-hdr">
   <span class="section-title">Network Devices</span>
+  <input type="search" class="device-filter" id="device-filter" placeholder="Filter by IP, name, tag…" aria-label="Filter devices" oninput="setDeviceFilter(this.value)">
+  <span class="device-count" id="device-count"></span>
   <span class="scan-info" id="scan-info"></span>
 </div>
 
@@ -291,16 +314,16 @@
   <span id="hexstrike-all-info" style="font-size:.75rem;color:var(--muted);white-space:nowrap"></span>
 </div>
 
-<div class="card">
+<div class="card table-scroll">
   <table class="device-table" id="device-table">
     <thead>
       <tr>
-        <th style="width:28px"></th>
-        <th>IP</th>
-        <th>Name</th>
-        <th>Last Seen</th>
-        <th>Latency</th>
-        <th>Uptime</th>
+        <th data-sort="status" style="width:28px"><button class="th-sort" onclick="sortBy('status')" aria-label="Sort by status" title="Sort by status"></button></th>
+        <th data-sort="ip"><button class="th-sort" onclick="sortBy('ip')">IP</button></th>
+        <th data-sort="name"><button class="th-sort" onclick="sortBy('name')">Name</button></th>
+        <th data-sort="last_seen"><button class="th-sort" onclick="sortBy('last_seen')">Last Seen</button></th>
+        <th data-sort="latency"><button class="th-sort" onclick="sortBy('latency')">Latency</button></th>
+        <th data-sort="uptime"><button class="th-sort" onclick="sortBy('uptime')" title="Sort by 24h uptime">Uptime</button></th>
         <th>Ports</th>
         <th>Connection</th>
         <th>Tags</th>
@@ -329,8 +352,10 @@
   }
   async function toggleAlerts() {
     const cur = document.getElementById('alerts-track').classList.contains('on');
-    const d = await (await fetch('/api/alerts_enabled', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled:!cur})})).json();
-    _setAlerts(d.enabled);
+    try {
+      const d = await (await fetch('/api/alerts_enabled', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled:!cur})})).json();
+      _setAlerts(d.enabled);
+    } catch(e) { toast('Could not change alerts — ' + e.message, 'err'); }
   }
 
   // ── HA section toggle ──────────────────────────────────────────────────
@@ -599,11 +624,74 @@
     renderDevices();
   }
 
+  // ── Filter & sort ──────────────────────────────────────────────────────
+  let _filter = '';
+  let _sort = {key: null, dir: 1};   // key null = server order
+  try { _sort = JSON.parse(localStorage.getItem('farol.deviceSort')) || _sort; } catch(_) {}
+
+  const _ipNum = ip => String(ip).split('.').reduce((a, o) => a * 256 + (+o || 0), 0);
+  const _SORT_KEYS = {
+    status:    d => !d.monitored ? 2 : d.status === 'down' ? 0 : d.status === 'up' ? 1 : 2,
+    ip:        d => _ipNum(d.ip),
+    name:      d => (d.name || d.hostname || '').toLowerCase(),
+    last_seen: d => d.last_seen ? Date.parse(d.last_seen) : null,
+    latency:   d => d.monitored ? d.ping_latency_ms : null,
+    uptime:    d => d.monitored ? (d.uptime || {}).h24 : null,
+  };
+
+  function setDeviceFilter(q) { _filter = q.trim().toLowerCase(); renderDevices(); }
+
+  // Click cycles ascending → descending → back to server order
+  function sortBy(key) {
+    if (_sort.key !== key)    _sort = {key, dir: 1};
+    else if (_sort.dir === 1) _sort = {key, dir: -1};
+    else                      _sort = {key: null, dir: 1};
+    try { localStorage.setItem('farol.deviceSort', JSON.stringify(_sort)); } catch(_) {}
+    renderDevices();
+  }
+
+  function _matchesFilter(d) {
+    if (!_filter) return true;
+    const f = d.features || {};
+    return [d.ip, d.name, d.hostname, d.mac, d.vendor, f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
+      .some(v => v && String(v).toLowerCase().includes(_filter));
+  }
+
+  function _sorted(list) {
+    const val = _SORT_KEYS[_sort.key];
+    if (!val) return list;
+    return [...list].sort((a, b) => {
+      const x = val(a), y = val(b);
+      const xn = x == null || x === '', yn = y == null || y === '';
+      if (xn || yn) return xn - yn;   // missing values last in either direction
+      return (x < y ? -1 : x > y ? 1 : 0) * _sort.dir || _ipNum(a.ip) - _ipNum(b.ip);
+    });
+  }
+
+  function _updateSortHeaders() {
+    document.querySelectorAll('#device-table th[data-sort]').forEach(th => {
+      if (th.dataset.sort === _sort.key) th.setAttribute('aria-sort', _sort.dir === 1 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    });
+  }
+
   function renderDevices() {
     const tbody = document.getElementById('device-tbody');
-    const visible = _monitoredOnly ? _devices.filter(d => d.monitored) : _devices;
+    const matching = _devices.filter(_matchesFilter);
+    const visible = _sorted(_monitoredOnly ? matching.filter(d => d.monitored) : matching);
+    _updateSortHeaders();
+    document.getElementById('device-count').textContent = _filter ? `${visible.length} of ${_devices.length}` : '';
 
-    if (!visible.length) {
+    if (!visible.length && _filter) {
+      const hidden = matching.length;   // matches that "Monitored only" is hiding
+      const td = document.createElement('td');
+      td.colSpan = 12;
+      td.textContent = `No devices match “${_filter}”` + (hidden ? ` — ${hidden} unmonitored ${hidden === 1 ? 'device matches' : 'devices match'}; turn off “Monitored only” to see ${hidden === 1 ? 'it' : 'them'}` : '');
+      const tr = document.createElement('tr');
+      tr.className = 'empty-row';
+      tr.appendChild(td);
+      tbody.replaceChildren(tr);
+    } else if (!visible.length) {
       if (_monitoredOnly && _devices.length) {
         tbody.innerHTML =
           `<tr class="empty-row"><td colspan="12">No monitored devices yet</td></tr>` +
@@ -627,7 +715,7 @@
   }
 
   async function loadDevices() {
-    try { _devices = await (await fetch('/api/devices')).json(); renderDevices(); } catch(_) {}
+    try { _devices = await (await fetch('/api/devices')).json(); renderDevices(); setLive(true); } catch(_) { setLive(false); }
   }
 
   async function setMonitor(ip, on) {
@@ -771,9 +859,12 @@
   }
 
   async function hexstrikeSingle(ip) {
-    const r = await fetch('/api/hexstrike/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ip})});
-    const d = await r.json();
-    if (!d.ok) { alert('HexStrike: ' + (d.error || 'error')); return; }
+    let d;
+    try {
+      const r = await fetch('/api/hexstrike/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ip})});
+      d = await r.json();
+    } catch(e) { d = {ok:false, error:'request failed — ' + e.message}; }
+    if (!d.ok) { toast('HexStrike: ' + (d.error || 'error'), 'err'); return; }
     _hsScanning.add(ip);
     renderDevices();
     _hsStartPolling();
@@ -783,9 +874,12 @@
     const btn = document.getElementById('btn-hexstrike-all');
     const info = document.getElementById('hexstrike-all-info');
     btn.disabled = true;
-    const r = await fetch('/api/hexstrike/scan_all', {method:'POST'});
-    const d = await r.json();
-    if (!d.ok) { alert('HexStrike: ' + (d.error || 'error')); btn.disabled = false; return; }
+    let d;
+    try {
+      const r = await fetch('/api/hexstrike/scan_all', {method:'POST'});
+      d = await r.json();
+    } catch(e) { d = {ok:false, error:'request failed — ' + e.message}; }
+    if (!d.ok) { toast('HexStrike: ' + (d.error || 'error'), 'err'); btn.disabled = false; return; }
     info.textContent = `Queued ${d.queued} devices…`;
     _hsStartPolling();
     setTimeout(() => { btn.disabled = false; }, 3000);

@@ -209,6 +209,12 @@
     .dot.up      { background:var(--green); box-shadow:0 0 6px rgba(76,175,80,.6); }
     .dot.down    { background:var(--red);   box-shadow:0 0 6px rgba(229,57,53,.7); animation:pulse 1.4s infinite; }
     .dot.unknown { background:var(--muted); opacity:.5; }
+    @media (max-width:680px) {
+      .content { padding:12px; }
+      .stats-strip { padding:0 12px; }
+      .stat-item { padding:8px 14px; }
+      .card { overflow-x:auto; }
+    }
   </style>
 {% endblock %}
 {% block topbar_left %}
@@ -676,7 +682,8 @@
       const d = await (await fetch(`/api/devices/${IP}`)).json();
       if (d.error) { window.location.href = '/'; return; }
       render(d);
-    } catch(_) {}
+      setLive(true);
+    } catch(_) { setLive(false); }
   }
 
   poll();

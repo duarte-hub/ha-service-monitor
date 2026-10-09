@@ -81,6 +81,13 @@
     #scroll-btn { position:fixed; bottom:18px; right:18px; background:var(--primary); color:#fff;
                   border:none; border-radius:20px; padding:6px 14px; font-size:.75rem; cursor:pointer;
                   display:none; box-shadow:0 2px 10px rgba(0,0,0,.45); }
+    /* Narrow screens: drop the source column so the message keeps its width */
+    @media (max-width:600px) {
+      .col-hdr, .lr { grid-template-columns:60px 34px 1fr; padding-left:8px; padding-right:8px; }
+      .col-hdr > :nth-child(3), .lr > :nth-child(3) { display:none; }
+      .filter-wrap { max-width:none; flex-basis:100%; }
+      .sep { display:none; }
+    }
   </style>
 {% endblock %}
 {% block content %}
