@@ -1,22 +1,8 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HexStrike Results</title>
+{% extends "base.html" %}
+{% set active_page = 'hexstrike' %}
+{% block title %}Farol — HexStrike{% endblock %}
+{% block head %}
   <style>
-    :root { --primary:#1565c0; --bg:#0f1117; --surface:#1a1d27; --border:#2a2d3a; --text:#e2e8f0; --muted:#94a3b8;
-            --red:#ef4444; --orange:#f97316; --yellow:#f59e0b; --green:#22c55e; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; min-height:100vh; }
-
-    .topbar { background:var(--primary); color:#fff; padding:0 24px; height:52px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:10; box-shadow:0 2px 12px rgba(0,0,0,.5); }
-    .topbar-left { display:flex; align-items:center; gap:10px; font-size:1rem; font-weight:700; }
-    .topbar-right { display:flex; gap:14px; align-items:center; font-size:.82rem; }
-    .topbar-right a { color:rgba(255,255,255,.85); text-decoration:none; font-weight:500; }
-    .topbar-right a:hover { color:#fff; }
-    .topbar-right a.active { color:#fff; border-bottom:2px solid rgba(255,255,255,.7); padding-bottom:1px; }
-
     .toolbar { display:flex; gap:10px; align-items:center; padding:16px 24px; flex-wrap:wrap; border-bottom:1px solid var(--border); }
     .toolbar input { background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:7px 12px; font-size:.85rem; width:260px; }
     .toolbar input:focus { outline:none; border-color:var(--primary); }
@@ -125,25 +111,8 @@
 
     .empty-msg { text-align:center; padding:60px 24px; color:var(--muted); font-size:.9rem; }
   </style>
-</head>
-<body>
-
-<div class="topbar">
-  <div class="topbar-left">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
-    HexStrike
-  </div>
-  <div class="topbar-right">
-    <a href="/topology">Topology</a>
-    <a href="/switchmap">Clients</a>
-    <a href="/ipam">IPAM</a>
-    <a href="/vulnerabilities">Vulns</a>
-    <a href="/hexstrike" class="active">HexStrike</a>
-    <a href="/logs">Logs</a>
-    <a href="/config">Settings</a>
-    <a href="/">&#8592; Dashboard</a>
-  </div>
-</div>
+{% endblock %}
+{% block content %}
 
 <div class="toolbar">
   <input type="text" id="search" placeholder="Filter by IP, hostname, service&#x2026;" oninput="render()">
@@ -428,5 +397,4 @@
 
   load();
 </script>
-</body>
-</html>
+{% endblock %}

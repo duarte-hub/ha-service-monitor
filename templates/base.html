@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Farol{% endblock %}</title>
+  <style>
+    /* ── Theme tokens (shared by every page) ─────────────────────────────── */
+    :root {
+      --bg:#111827; --card-bg:#1c1c1e; --border:rgba(225,225,225,.10); --border2:rgba(225,225,225,.05);
+      --text:#e1e1e1; --muted:#9b9b9b; --muted2:#6b7280; --dim:#4b5563;
+      --primary:#03a9f4; --pdim:rgba(3,169,244,.13);
+      --green:#4caf50; --red:#e53935; --yellow:#ff9800; --orange:#ff7043;
+      --purple:#bb86fc; --teal:#26a69a; --slate:#607d8b;
+      /* Aliases — older page CSS uses these names */
+      --surface:var(--card-bg); --surface2:rgba(255,255,255,.05);
+      --accent:var(--primary); --blue:var(--primary);
+      --up:var(--green); --down:var(--red);
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+    /* Full-height pages (logs, topology): fixed chrome, inner area scrolls */
+    body.fill { height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+    /* ── Topbar ──────────────────────────────────────────────────────────── */
+    .topbar { background:var(--primary); color:#fff; padding:0 24px; height:52px; display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:50; box-shadow:0 2px 12px rgba(0,0,0,.5); flex-shrink:0; }
+    .topbar-left { display:flex; align-items:center; gap:10px; font-size:1rem; font-weight:700; min-width:0; white-space:nowrap; }
+    .topbar-brand { display:flex; align-items:center; gap:10px; color:#fff; text-decoration:none; }
+    .topbar-nav { display:flex; align-items:center; gap:2px; margin-left:auto; font-size:.82rem; overflow-x:auto; }
+    .topbar-nav a { color:rgba(255,255,255,.85); text-decoration:none; font-weight:500; padding:5px 9px; border-radius:6px; white-space:nowrap; }
+    .topbar-nav a:hover { color:#fff; background:rgba(255,255,255,.12); }
+    .topbar-nav a.active { color:#fff; background:rgba(255,255,255,.22); font-weight:600; }
+    .topbar-right { display:flex; align-items:center; gap:14px; font-size:.82rem; flex-shrink:0; }
+    .live-dot { width:6px; height:6px; background:rgba(255,255,255,.8); border-radius:50%; animation:pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.35;transform:scale(.7)} }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+
+{% set nav_items = [
+  ('dashboard',       '/',                'Dashboard'),
+  ('topology',        '/topology',        'Topology'),
+  ('switchmap',       '/switchmap',       'Clients'),
+  ('ipam',            '/ipam',            'IPAM'),
+  ('vulnerabilities', '/vulnerabilities', 'Vulns'),
+  ('hexstrike',       '/hexstrike',       'HexStrike'),
+  ('logs',            '/logs',            'Logs'),
+  ('config',          '/config',          'Settings'),
+] %}
+<div class="topbar">
+  <div class="topbar-left">
+    <a class="topbar-brand" href="/">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 00-6 0zm-4-4l2 2a7.074 7.074 0 0110 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>
+      Farol
+    </a>
+    {% block topbar_left %}{% endblock %}
+  </div>
+  <nav class="topbar-nav" aria-label="Main">
+    {% for id, href, label in nav_items %}
+    <a href="{{ href }}"{% if id == active_page|default('') %} class="active" aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% set topbar_right %}{% block topbar_right %}{% endblock %}{% endset %}
+  {% if topbar_right|trim %}<div class="topbar-right">{{ topbar_right }}</div>{% endif %}
+</div>
+
+{% block content %}{% endblock %}
+</body>
+</html>

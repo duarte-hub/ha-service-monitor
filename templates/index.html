@@ -1,32 +1,14 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Farol</title>
+{% extends "base.html" %}
+{% set active_page = 'dashboard' %}
+{% block title %}Farol{% endblock %}
+{% block head %}
   <style>
-    :root {
-      --bg:#111827; --card-bg:#1c1c1e; --border:rgba(225,225,225,.10); --border2:rgba(225,225,225,.05);
-      --text:#e1e1e1; --muted:#9b9b9b; --muted2:#6b7280;
-      --primary:#03a9f4; --pdim:rgba(3,169,244,.13);
-      --green:#4caf50; --red:#e53935; --yellow:#ff9800;
-    }
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
-
-    /* ── Topbar ──────────────────────────────────────────────────────────── */
-    .topbar { background:var(--primary); color:#fff; padding:0 24px; height:52px; display:flex; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:10; box-shadow:0 2px 12px rgba(0,0,0,.5); }
-    .topbar-left { display:flex; align-items:center; gap:10px; font-size:1rem; font-weight:700; }
+    /* ── Topbar extras ───────────────────────────────────────────────────── */
     .topbar-version { font-size:.72rem; font-weight:400; opacity:.65; letter-spacing:.2px; }
     .topbar-role { font-size:.68rem; font-weight:600; padding:2px 7px; border-radius:10px; letter-spacing:.3px; text-transform:uppercase; }
     .topbar-role.primary   { background:rgba(255,255,255,.22); }
     .topbar-role.secondary { background:rgba(255,165,0,.35); }
     .topbar-role.standalone { display:none; }
-    .topbar-right { display:flex; align-items:center; gap:16px; font-size:.82rem; }
-    .topbar-right a { color:rgba(255,255,255,.85); text-decoration:none; font-weight:500; }
-    .topbar-right a:hover { color:#fff; }
-    .live-dot { width:6px; height:6px; background:rgba(255,255,255,.8); border-radius:50%; animation:pulse 2s infinite; }
-    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.35;transform:scale(.7)} }
     .alerts-toggle { display:flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
     .toggle-track { width:30px; height:17px; border-radius:9px; background:rgba(255,255,255,.25); position:relative; transition:background .2s; flex-shrink:0; }
     .toggle-track.on { background:rgba(255,255,255,.5); }
@@ -201,32 +183,20 @@
     .footer { text-align:center; color:var(--muted2); font-size:.68rem; padding:28px 0 10px; }
     .td-muted { color:var(--muted); font-size:.78rem; }
   </style>
-</head>
-<body>
-
-<div class="topbar">
-  <div class="topbar-left">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 00-6 0zm-4-4l2 2a7.074 7.074 0 0110 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>
-    Farol
+{% endblock %}
+{% block topbar_left %}
     <span class="topbar-version">v{{ version }}</span>
     <span class="topbar-role {{ node_role }}">{{ node_role }}</span>
-  </div>
-  <div class="topbar-right">
+{% endblock %}
+{% block topbar_right %}
     <span class="alerts-toggle" onclick="toggleAlerts()">
       <span class="toggle-track" id="alerts-track"><span class="toggle-thumb"></span></span>
       <span id="alerts-label">Alerts</span>
     </span>
-    <a href="/topology">Topology</a>
-    <a href="/switchmap">Clients</a>
-    <a href="/ipam">IPAM</a>
-    <a href="/vulnerabilities">Vulns</a>
-    <a href="/hexstrike">HexStrike</a>
-    <a href="/logs">Logs</a>
-    <a href="/config">Settings</a>
     {% if node_role == 'primary' %}<span id="peer-pill" class="peer-pill" style="display:none"><span class="peer-pill-dot" id="peer-dot"></span><span id="peer-label">Peer</span></span>{% endif %}
     <span class="live-dot"></span>
-  </div>
-</div>
+{% endblock %}
+{% block content %}
 
 <div class="stats-bar">
   <div class="stat">
@@ -956,5 +926,4 @@
   _hsInit();
   loadDevices();
 </script>
-</body>
-</html>
+{% endblock %}

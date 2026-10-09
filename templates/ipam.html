@@ -1,37 +1,10 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>IPAM</title>
+{% extends "base.html" %}
+{% set active_page = 'ipam' %}
+{% block title %}Farol — IPAM{% endblock %}
+{% block head %}
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    :root {
-      --bg:      #0f1117;
-      --surface: #1a1d27;
-      --surface2:#1e2130;
-      --border:  #2a2d3e;
-      --text:    #e2e8f0;
-      --muted:   #64748b;
-      --accent:  #6366f1;
-      --green:   #22c55e;
-      --red:     #ef4444;
-      --yellow:  #f59e0b;
-      --blue:    #3b82f6;
-      --purple:  #a855f7;
-      --orange:  #f97316;
-    }
-    body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:.9rem; min-height:100vh; }
-
-    /* Topbar */
-    .topbar { display:flex; align-items:center; justify-content:space-between; padding:10px 20px; background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:50; }
-    .topbar-left { display:flex; align-items:center; gap:10px; font-weight:600; font-size:.95rem; }
-    .topbar-right { display:flex; gap:16px; }
-    .topbar-right a { color:var(--muted); text-decoration:none; font-size:.82rem; }
-    .topbar-right a:hover { color:var(--text); }
-
     /* Main layout */
-    .page { max-width:1600px; margin:0 auto; padding:20px; }
+    .page { max-width:1600px; margin:0 auto; padding:20px; font-size:.9rem; }
 
     /* Summary stat pills */
     .stat-row { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:20px; align-items:center; }
@@ -135,27 +108,8 @@
       td.hide-sm, th.hide-sm { display:none; }
     }
   </style>
-</head>
-<body>
-
-<div class="topbar">
-  <div class="topbar-left">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <rect x="3" y="3" width="18" height="18" rx="2"/>
-      <path d="M3 9h18M3 15h18M9 3v18"/>
-    </svg>
-    IPAM
-  </div>
-  <div class="topbar-right">
-    <a href="/switchmap">Switch Map</a>
-    <a href="/topology">Topology</a>
-    <a href="/vulnerabilities">Vulns</a>
-    <a href="/hexstrike">HexStrike</a>
-    <a href="/logs">Logs</a>
-    <a href="/config">Settings</a>
-    <a href="/">&#8592; Dashboard</a>
-  </div>
-</div>
+{% endblock %}
+{% block content %}
 
 <div class="page">
   <div id="no-meraki-banner" class="no-meraki" style="display:none">
@@ -496,5 +450,4 @@ function esc(s) {
 document.querySelector('thead th[data-col="ip"]').classList.add('sorted');
 load();
 </script>
-</body>
-</html>
+{% endblock %}

@@ -1,32 +1,12 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Farol — Device</title>
+{% extends "base.html" %}
+{% set active_page = 'dashboard' %}
+{% block title %}Farol — Device{% endblock %}
+{% block head %}
   <style>
-    :root {
-      --bg:#111827; --card-bg:#1c1c1e; --border:rgba(225,225,225,.09); --border2:rgba(225,225,225,.05);
-      --text:#e1e1e1; --muted:#9b9b9b; --muted2:#6b7280;
-      --primary:#03a9f4; --pdim:rgba(3,169,244,.13);
-      --green:#4caf50; --red:#e53935; --yellow:#ff9800;
-    }
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-           background:var(--bg); color:var(--text); min-height:100vh; }
-
-    /* ── Topbar ── */
-    .topbar { background:var(--primary); color:#fff; padding:0 24px; height:52px;
-              display:flex; align-items:center; justify-content:space-between;
-              position:sticky; top:0; z-index:10; box-shadow:0 2px 12px rgba(0,0,0,.5); }
-    .topbar-left { display:flex; align-items:center; gap:12px; }
-    .back-btn { color:rgba(255,255,255,.8); text-decoration:none; font-size:.9rem;
-                display:flex; align-items:center; gap:5px; }
-    .back-btn:hover { color:#fff; }
-    .topbar-sep { opacity:.35; }
-    .topbar-title { font-weight:700; font-size:1rem; }
-    .topbar-ip { font-size:.75rem; opacity:.65; font-family:'SF Mono','Fira Code',monospace; }
-    .topbar-right { display:flex; align-items:center; gap:10px; }
+    /* ── Topbar extras ── */
+    .topbar-sep { opacity:.35; font-weight:400; }
+    .topbar-title { font-weight:700; font-size:1rem; overflow:hidden; text-overflow:ellipsis; }
+    .topbar-ip { font-size:.75rem; font-weight:400; opacity:.65; font-family:'SF Mono','Fira Code',monospace; }
     .status-badge { font-size:.72rem; font-weight:700; padding:3px 10px; border-radius:12px;
                     letter-spacing:.05em; text-transform:uppercase; }
     .status-badge.up   { background:rgba(76,175,80,.22);  color:#81c784; }
@@ -229,26 +209,18 @@
     .dot.up      { background:var(--green); box-shadow:0 0 6px rgba(76,175,80,.6); }
     .dot.down    { background:var(--red);   box-shadow:0 0 6px rgba(229,57,53,.7); animation:pulse 1.4s infinite; }
     .dot.unknown { background:var(--muted); opacity:.5; }
-    .live-dot { width:6px; height:6px; background:rgba(255,255,255,.75); border-radius:50%; animation:pulse 2s infinite; }
   </style>
-</head>
-<body>
-
-<div class="topbar">
-  <div class="topbar-left">
-    <a class="back-btn" href="/">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-      Dashboard
-    </a>
+{% endblock %}
+{% block topbar_left %}
     <span class="topbar-sep">|</span>
     <span class="topbar-title" id="tb-name">—</span>
     <span class="topbar-ip" id="tb-ip">{{ ip }}</span>
-  </div>
-  <div class="topbar-right">
+{% endblock %}
+{% block topbar_right %}
     <span class="status-badge unknown" id="tb-status">—</span>
     <span class="live-dot"></span>
-  </div>
-</div>
+{% endblock %}
+{% block content %}
 
 <div class="stats-strip">
   <div class="stat-item">
@@ -983,5 +955,4 @@
   // Load existing scan result on page open
   fetch(`/api/devices/${IP}/nmap`).then(r => r.json()).then(d => { if (d.status !== 'none') _renderNmap(d); });
 </script>
-</body>
-</html>
+{% endblock %}

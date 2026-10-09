@@ -1,27 +1,9 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Farol — Topology</title>
+{% extends "base.html" %}
+{% set active_page = 'topology' %}
+{% block title %}Farol — Topology{% endblock %}
+{% block body_class %}fill{% endblock %}
+{% block head %}
   <style>
-    :root {
-      --bg:#111827; --card-bg:#1c1c1e; --border:rgba(225,225,225,.09);
-      --text:#e1e1e1; --muted:#9b9b9b; --dim:#4b5563;
-      --primary:#03a9f4; --green:#4caf50; --red:#e53935; --yellow:#ff9800;
-    }
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body { font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-           background:var(--bg); color:var(--text); height:100vh;
-           display:flex; flex-direction:column; overflow:hidden; }
-
-    .topbar { background:var(--primary); color:#fff; padding:0 20px; height:50px;
-              display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
-    .topbar-left { display:flex; align-items:center; gap:8px; font-weight:700; font-size:.95rem; }
-    .topbar-right { display:flex; gap:14px; align-items:center; font-size:.82rem; }
-    .topbar-right a { color:rgba(255,255,255,.85); text-decoration:none; }
-    .topbar-right a:hover { color:#fff; }
-
     .toolbar { padding:5px 14px; background:var(--card-bg); border-bottom:1px solid var(--border);
                display:flex; gap:10px; align-items:center; flex-shrink:0; }
     .toolbar input { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:6px;
@@ -64,25 +46,8 @@
     #tip .badge.unk  { background:rgba(75,85,99,.3);   color:#9b9b9b; }
     #tip .badge.inf  { background:rgba(3,169,244,.2);  color:#03a9f4; }
   </style>
-</head>
-<body>
-
-<div class="topbar">
-  <div class="topbar-left">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-      <circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/>
-      <line x1="12" y1="8" x2="5" y2="16" stroke="currentColor" stroke-width="2"/>
-      <line x1="12" y1="8" x2="19" y2="16" stroke="currentColor" stroke-width="2"/>
-    </svg>
-    Network Topology
-  </div>
-  <div class="topbar-right">
-    <a href="/switchmap">Clients</a>
-    <a href="/vulnerabilities">Vulns</a>
-    <a href="/hexstrike">HexStrike</a>
-    <a href="/">← Dashboard</a>
-  </div>
-</div>
+{% endblock %}
+{% block content %}
 
 <div class="toolbar">
   <input type="text" id="search" placeholder="Search devices…" oninput="applySearch()">
@@ -455,5 +420,4 @@
 
   init();
 </script>
-</body>
-</html>
+{% endblock %}
