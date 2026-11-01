@@ -5838,10 +5838,22 @@ def api_update_z2m():
                 _dbg(f"Start result: {start_result}")
             except Exception as se:
                 _dbg(f"Start call error: {se} — probing addon state")
-                time.sleep(5)
-                probe = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
-                probe_state = probe.get("state", "")
-                _dbg(f"Post-start probe: state={probe_state}")
+                # The start call can time out/err while the supervisor is still
+                # bringing the container up (state "startup"); poll until it settles.
+                probe_state = ""
+                for _p in range(12):
+                    time.sleep(5)
+                    try:
+                        probe = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
+                        probe_state = probe.get("state", "")
+                    except Exception as pe:
+                        _dbg(f"Post-start probe error: {pe}")
+                        continue
+                    _dbg(f"Post-start probe {_p + 1}: state={probe_state}")
+                    if probe_state in ("started", "running"):
+                        break
+                    if probe_state not in ("startup", "starting"):
+                        break
                 if probe_state not in ("started", "running"):
                     raise
 
