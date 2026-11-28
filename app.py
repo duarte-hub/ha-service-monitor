@@ -5663,11 +5663,15 @@ def api_update_z2m():
             ws.send(json.dumps({"type": "auth", "access_token": HA_TOKEN}))
             if json.loads(ws.recv()).get("type") != "auth_ok":
                 raise RuntimeError("WebSocket auth failed")
-            cmd = {"id": 1, "type": "supervisor/api", "method": method, "endpoint": endpoint}
+            # HA gives up on supervisor calls after 10 s unless told otherwise,
+            # returning unknown_error with an empty message.
+            cmd = {"id": 1, "type": "supervisor/api", "method": method, "endpoint": endpoint,
+                   "timeout": timeout}
             if payload is not None:
                 cmd["data"] = payload
             ws.send(json.dumps(cmd))
-            ws.settimeout(timeout)
+            # Outlast HA's own timeout so we receive its error reply.
+            ws.settimeout(timeout + 10)
             while True:
                 raw = ws.recv()
                 resp = json.loads(raw)
@@ -5731,7 +5735,7 @@ def api_update_z2m():
             # Step 2 — uninstall (tolerate it already being gone)
             _set("running", "Uninstalling Z2M Edge…")
             try:
-                uninstall_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/uninstall")
+                uninstall_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/uninstall", timeout=180)
                 _dbg(f"Uninstall result: {uninstall_result}")
                 time.sleep(3)
             except Exception as ue:
@@ -5834,14 +5838,14 @@ def api_update_z2m():
             # Step 7 — start (HA may return success=False with empty message even when it works)
             _set("running", "Starting Z2M Edge…")
             try:
-                start_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/start")
+                start_result = _ws_sup("POST", f"/addons/{Z2M_EDGE_SLUG}/start", timeout=300)
                 _dbg(f"Start result: {start_result}")
             except Exception as se:
                 _dbg(f"Start call error: {se} — probing addon state")
                 # The start call can time out/err while the supervisor is still
                 # bringing the container up (state "startup"); poll until it settles.
                 probe_state = ""
-                for _p in range(12):
+                for _p in range(60):
                     time.sleep(5)
                     try:
                         probe = _ws_sup("GET", f"/addons/{Z2M_EDGE_SLUG}/info")
@@ -5854,7 +5858,8 @@ def api_update_z2m():
                         break
                     if probe_state not in ("startup", "starting"):
                         break
-                if probe_state not in ("started", "running"):
+                # Still starting isn't a failure — the bridge wait below covers it.
+                if probe_state not in ("started", "running", "startup", "starting"):
                     raise
 
             # Step 8 — wait for bridge to reconnect
