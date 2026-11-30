@@ -11,13 +11,17 @@ import hashlib
 import re
 import socket
 import ssl
+import time
 from urllib.parse import quote
 
 import requests
 from requests.adapters import HTTPAdapter
 
 PORT = 4343
-_TIMEOUT = 15
+_TIMEOUT = 15          # connecting
+_READ_TIMEOUT = 90     # a busy controller can take well over 15 s to answer
+_BUSY_RETRIES = 8      # it serves one API request at a time
+_BUSY_WAIT = 5
 
 
 class InstantError(Exception):
@@ -102,21 +106,33 @@ def fetch(host: str, username: str, password: str, fingerprint: str = "", port: 
     session.verify = False             # replaced by the fingerprint check in the adapter
     session.mount("https://", _PinnedAdapter(fingerprint))
 
-    def _call(method: str, url: str, **kwargs) -> dict:
+    def _call(step: str, method: str, url: str, **kwargs) -> dict:
         try:
-            resp = session.request(method, url, timeout=_TIMEOUT, allow_redirects=False, **kwargs)
+            for attempt in range(_BUSY_RETRIES + 1):
+                resp = session.request(method, url, timeout=(_TIMEOUT, _READ_TIMEOUT),
+                                       allow_redirects=False, **kwargs)
+                busy = resp.status_code == 503 and "request is in progress" in resp.text
+                if not busy or attempt == _BUSY_RETRIES:
+                    break
+                time.sleep(_BUSY_WAIT)
+            if busy:
+                raise InstantError(f"The controller stayed busy with another API request ({step}). "
+                                   "If something else uses its API, such as a second Farol, stop one.")
             if resp.status_code != 200:
                 raise InstantError(f"Controller returned HTTP {resp.status_code}. Is the REST API enabled?")
             return resp.json()
         except requests.exceptions.SSLError:
             raise InstantError("The controller's certificate has changed or TLS failed. If you replaced "
                                "the controller or its certificate, re-enter the password.") from None
-        except requests.RequestException:
-            raise InstantError(f"Can't reach the virtual controller on port {port}") from None
+        except requests.exceptions.ReadTimeout:
+            raise InstantError(f"The controller didn't answer '{step}' within {_READ_TIMEOUT} s") from None
+        except requests.RequestException as e:
+            # The class name only: the text can contain the URL with the session ID
+            raise InstantError(f"Connection to port {port} failed during '{step}' ({type(e).__name__})") from None
         except ValueError:
             raise InstantError("Unexpected reply. Is the REST API enabled (allow-rest-api)?") from None
 
-    login = _call("POST", f"{base}/rest/login", json={"user": username, "passwd": password})
+    login = _call("login", "POST",f"{base}/rest/login", json={"user": username, "passwd": password})
     sid = login.get("sid")
     if not sid:
         raise InstantError("Login rejected. Check the user name and password, and that allow-rest-api is on.")
@@ -128,7 +144,7 @@ def fetch(host: str, username: str, password: str, fingerprint: str = "", port: 
 
         def _show(command: str) -> str:
             # The API wants spaces as %20, so build the query string by hand
-            reply = _call("GET", f"{base}/rest/show-cmd?iap_ip_addr={quote(address)}"
+            reply = _call(command, "GET", f"{base}/rest/show-cmd?iap_ip_addr={quote(address)}"
                                  f"&cmd={quote(command)}&sid={quote(str(sid))}")
             if str(reply.get("Status", "")).lower() != "success":
                 raise InstantError(f"The controller refused '{command}'")
@@ -142,6 +158,6 @@ def fetch(host: str, username: str, password: str, fingerprint: str = "", port: 
         return {"clients": clients, "aps": parse_aps(_show("show aps")), "fingerprint": fingerprint}
     finally:
         try:   # Instant allows few sessions, so always release ours
-            _call("POST", f"{base}/rest/logout", json={"sid": sid})
+            _call("logout", "POST", f"{base}/rest/logout", json={"sid": sid})
         except InstantError:
             pass

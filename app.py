@@ -40,7 +40,7 @@ import aruba_instant
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -2586,14 +2586,19 @@ def _poll_aruba_instant() -> dict:
         return {"ok": False, "error": "Enter the controller address, user name and password, then Save"}
     with _instant_poll_lock:
         try:
+            # One pin per address, so trying another address never forgets an earlier pin
+            pin_key = f"aruba_instant_pin:{host}"
             with _db_conn() as conn:
-                row = conn.execute("SELECT value FROM kv WHERE key='aruba_instant_pin'").fetchone()
-            pin = json.loads(row[0]) if row else {}
-            data = aruba_instant.fetch(host, user, password,
-                                       pin.get("fingerprint", "") if pin.get("host") == host else "")
+                row = conn.execute("SELECT value FROM kv WHERE key=?", (pin_key,)).fetchone()
+                old = conn.execute("SELECT value FROM kv WHERE key='aruba_instant_pin'").fetchone()
+            pinned = row[0] if row else ""
+            if not pinned and old:   # the single pin saved by 2.1.0
+                previous = json.loads(old[0])
+                pinned = previous.get("fingerprint", "") if previous.get("host") == host else ""
+            data = aruba_instant.fetch(host, user, password, pinned)
             with _db_conn() as conn:
-                conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('aruba_instant_pin', ?)",
-                             (json.dumps({"host": host, "fingerprint": data["fingerprint"]}),))
+                conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)",
+                             (pin_key, data["fingerprint"]))
         except Exception as e:
             # Only InstantError text is known to be free of credentials and session IDs
             message = str(e) if isinstance(e, aruba_instant.InstantError) else f"Unexpected {type(e).__name__}"
@@ -4179,7 +4184,10 @@ def _primary_peer_check_loop() -> None:
 
 
 # Instance-specific settings that must not propagate to the peer
-_SYNC_EXCLUDE = {"peer_url", "alert_role", "sync_key"}
+_SYNC_EXCLUDE = {"peer_url", "alert_role", "sync_key",
+                 # The controller login stays on each instance: a sync must never be able to
+                 # redirect the saved password to another address, or carry it elsewhere
+                 "aruba_instant_host", "aruba_instant_user", "aruba_instant_password"}
 
 
 def _build_sync_bundle() -> dict:

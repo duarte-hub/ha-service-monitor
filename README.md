@@ -21,7 +21,7 @@ Open `http://<host>:9099` in your browser.
 
 ## Aruba Instant
 
-Farol can read the Wi-Fi client list (access point and SSID) from an Aruba Instant virtual controller. Enable the controller's REST API (`configure terminal`, `allow-rest-api`, `end`, `commit apply`), then enter its address and login under Settings → Connections. Once set, SNMP is only used for switches. The controller's certificate fingerprint is saved on first use; changing the address clears the saved password.
+Farol can read the Wi-Fi client list (access point and SSID) from an Aruba Instant virtual controller. Enable the controller's REST API (`configure terminal`, `allow-rest-api`, `end`, `commit apply`), then enter its address and login under Settings → Connections. Once set, SNMP is only used for switches. The controller's certificate fingerprint is saved on first use; changing the address clears the saved password. The controller settings are not synced, so enter them on each instance.
 
 ## Security
 
