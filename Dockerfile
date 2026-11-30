@@ -1,5 +1,3 @@
-FROM projectdiscovery/nuclei:latest AS nuclei
-
 FROM python:3.12-slim
 
 WORKDIR /app
@@ -7,12 +5,6 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     nmap iputils-ping snmp \
     && rm -rf /var/lib/apt/lists/*
-
-# Copy Nuclei binary from official image
-COPY --from=nuclei /usr/local/bin/nuclei /usr/local/bin/nuclei
-
-# Pre-download templates so scans work immediately at runtime
-RUN nuclei -update-templates
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
