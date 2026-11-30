@@ -26,6 +26,7 @@ from email.mime.multipart import MIMEMultipart
 from email.utils import formataddr
 from datetime import datetime, timezone, timedelta
 
+import select
 import socket
 import subprocess
 
@@ -40,7 +41,7 @@ import aruba_instant
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.1.2"
+VERSION = "2.2.0"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -1468,8 +1469,140 @@ def _dns_records(data: bytes) -> list[dict]:
     return records
 
 
+# ── mDNS names ───────────────────────────────────────────────────────────────
+_MDNS_QUERY_INTERVAL = 300      # seconds between active searches
+_MDNS_NAME_TTL = 86_400         # forget a name that hasn't been seen for a day
+# Services whose instance name is usually what a person called the device
+_MDNS_NAMED_SERVICES = ("_airplay._tcp", "_companion-link._tcp", "_hap._tcp", "_ipp._tcp",
+                        "_printer._tcp", "_smb._tcp", "_workstation._tcp", "_home-assistant._tcp")
+_mdns_hosts: dict[str, str] = {}              # "name.local" → IPv4, from A records
+_mdns_names: dict[str, dict] = {}             # ip → {(rank, name): last seen}
+
+
+def _mdns_clean_name(name: str) -> str:
+    name = "".join(ch for ch in name if ch.isprintable()).strip()[:80]
+    if re.fullmatch(r"[0-9A-Fa-f:\-]{12,}", name):   # a bare ID tells the reader nothing
+        return ""
+    return name
+
+
+def _mdns_ingest(records: list) -> None:
+    """Learn names from one packet. A name is only attached to the address that an
+    A record gives for it, never to the sender: other devices answer on a host's behalf."""
+    found: list = []                  # (ip, rank, name); lower rank is a better name
+    targets: dict[str, str] = {}      # service instance → host name (SRV)
+    texts: dict[str, dict] = {}       # service instance → TXT key/values
+    instances: list = []              # (instance, service type)
+    with _mdns_lock:
+        for r in records:
+            name = r["name"].rstrip(".")
+            if r["type"] == 1 and len(r["rdata"]) == 4:                       # A
+                ip = ".".join(str(b) for b in r["rdata"])
+                if not ip.startswith(("169.254.", "127.", "0.")):
+                    _mdns_hosts[name.lower()] = ip
+                    found.append((ip, 5, name.removesuffix(".local")))
+            elif r["type"] == 33 and len(r["rdata"]) >= 7:                    # SRV
+                targets[name] = _dns_name(r["pkt"], r["rdata_pos"] + 6)[0].rstrip(".")
+            elif r["type"] == 16:                                             # TXT
+                pos, pairs = 0, {}
+                while pos < len(r["rdata"]):
+                    size = r["rdata"][pos]
+                    key, _, value = r["rdata"][pos + 1:pos + 1 + size].decode("utf-8", "replace").partition("=")
+                    pairs[key.lower()] = value
+                    pos += 1 + size
+                texts[name] = pairs
+            elif r["type"] == 12:                                             # PTR
+                value = _dns_name(r["pkt"], r["rdata_pos"])[0].rstrip(".")
+                if name.endswith(".in-addr.arpa"):    # reverse lookup: address → host name
+                    ip = ".".join(reversed(name.removesuffix(".in-addr.arpa").split(".")))
+                    if security.is_ipv4(ip):
+                        found.append((ip, 5, value.removesuffix(".local")))
+                else:
+                    instances.append((value, name.removesuffix(".local")))
+
+        for instance, service in instances:
+            ip = _mdns_hosts.get(targets.get(instance, "").lower())
+            if not ip:
+                continue
+            txt = texts.get(instance, {})
+            label = instance.removesuffix(f".{service}.local")
+            if txt.get("fn"):
+                found.append((ip, 0, txt["fn"]))
+            elif txt.get("friendly_name"):
+                found.append((ip, 1, txt["friendly_name"]))
+            elif service in _MDNS_NAMED_SERVICES:
+                found.append((ip, 2, re.sub(r" \[[0-9A-Fa-f:]{17}\]$", "", label)))
+            elif service == "_raop._tcp" and "@" in label:
+                found.append((ip, 3, label.split("@", 1)[1]))
+
+        now = time.time()
+        for ip, rank, name in found:
+            name = _mdns_clean_name(name)
+            if name:
+                _mdns_names.setdefault(ip, {})[(rank, name)] = now
+
+
+def _mdns_name(ip: str) -> str:
+    """The best current mDNS name for an address, or ''."""
+    cutoff = time.time() - _MDNS_NAME_TTL
+    with _mdns_lock:
+        names = [key for key, seen in _mdns_names.get(ip, {}).items() if seen >= cutoff]
+    return min(names)[1] if names else ""
+
+
+def _mdns_question(name: str) -> bytes:
+    labels = b"".join(bytes([len(p)]) + p.encode() for p in name.split("."))
+    return b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + labels + b"\x00\x00\x0c\x00\x01"
+
+
+def _mdns_search(addresses: list, wait: float = 5.0) -> None:
+    """Ask for advertised services (multicast) and for each known device's name (direct).
+
+    Sent from a normal port, so devices reply straight back to this socket.
+    """
+    services = sorted({*_MDNS_SERVICE_LABELS, *_MDNS_NAMED_SERVICES, "_raop._tcp"})
+    queries = [(_mdns_question(f"{s}.local"), "224.0.0.251") for s in services]
+    queries += [(_mdns_question(".".join(reversed(ip.split("."))) + ".in-addr.arpa"), ip)
+                for ip in addresses if security.is_ipv4(ip) and not ip.startswith("169.254.")]
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        sock.bind(("", 0))
+        sock.setblocking(False)
+
+        def _drain(seconds: float) -> None:
+            end = time.monotonic() + seconds
+            while True:
+                if select.select([sock], [], [], max(0.0, end - time.monotonic()))[0]:
+                    try:
+                        _mdns_ingest(_dns_records(sock.recvfrom(9000)[0]))
+                    except Exception as e:
+                        log.debug("mDNS reply ignored: %s", type(e).__name__)
+                if time.monotonic() >= end:
+                    return
+
+        for packet, target in queries:
+            with contextlib.suppress(OSError):
+                sock.sendto(packet, (target, 5353))
+            _drain(0.005)   # read as we go so replies don't overflow the buffer
+        _drain(wait)
+
+
+def _mdns_search_loop() -> None:
+    time.sleep(20)
+    while True:
+        try:
+            with _devices_lock:
+                addresses = list(_devices)
+            _mdns_search(addresses)
+            log.info("mDNS search: names known for %d of %d devices",
+                     sum(1 for ip in addresses if _mdns_name(ip)), len(addresses))
+        except Exception as e:
+            log.warning("mDNS search failed: %s", e)
+        time.sleep(_MDNS_QUERY_INTERVAL)
+
+
 def _mdns_listen_loop() -> None:
-    """Passive mDNS listener — accumulates service announcements in _mdns_services."""
+    """Passive mDNS listener: collects names and service announcements."""
     MDNS_ADDR = "224.0.0.251"
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -1489,13 +1622,14 @@ def _mdns_listen_loop() -> None:
 
     while True:
         try:
-            pkt, (src_ip, _) = sock.recvfrom(4096)
+            pkt, (src_ip, _) = sock.recvfrom(9000)
         except socket.timeout:
             continue
         except Exception:
             continue
         try:
             recs = _dns_records(pkt)
+            _mdns_ingest(recs)
             host_ip: dict[str, str] = {}
             for r in recs:
                 if r["type"] == 1 and len(r["rdata"]) == 4:
@@ -3576,6 +3710,7 @@ def api_devices():
         if mac and mac in port_snap:
             dev["switch_port"] = port_snap[mac]
         dev["connection"] = _connection(dev, dev.get("switch_port"))
+        dev["mdns_name"] = _mdns_name(dev["ip"])
         result.append(dev)
     return jsonify(result)
 
@@ -5222,7 +5357,8 @@ if __name__ == "__main__":
     threading.Thread(target=_snmp_poller_loop,        daemon=True, name="snmp-poller").start()
     threading.Thread(target=_meraki_api_poller_loop,  daemon=True, name="meraki-api-poller").start()
     threading.Thread(target=_aruba_central_poller_loop, daemon=True, name="aruba-central-poller").start()
-    threading.Thread(target=_aruba_instant_poller_loop, daemon=True, name="aruba-instant").start()
+    threading.Thread(target=_mdns_search_loop,        daemon=True, name="mdns-search").start()
+    threading.Thread(target=_aruba_instant_poller_loop,daemon=True, name="aruba-instant").start()
     threading.Thread(target=_peer_health_loop,       daemon=True, name="peer-health").start()
     threading.Thread(target=_primary_peer_check_loop, daemon=True, name="peer-check").start()
     threading.Thread(target=_feature_probe_loop,      daemon=True, name="feature-probe").start()

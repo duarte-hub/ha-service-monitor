@@ -198,12 +198,15 @@
       .card.table-scroll { background:none; border:none; overflow:visible; }
       .device-table, .device-table tbody, .device-table td { display:block; }
       .device-table thead { display:none; }
-      .device-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto auto; grid-template-areas:'device status del' 'uptime uptime uptime' 'ports ports ports' 'conn alerts alerts'; gap:8px 10px; padding:12px; margin-bottom:10px; background:var(--card-bg); border:1px solid var(--border); border-radius:10px; }
+      .device-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto auto; grid-template-areas:'device status del' 'mdns mdns mdns' 'uptime uptime uptime''ports ports ports' 'conn alerts alerts'; gap:8px 10px; padding:12px; margin-bottom:10px; background:var(--card-bg); border:1px solid var(--border); border-radius:10px; }
       .device-table tbody tr.is-down { border-color:rgba(229,57,53,.55); background:#2a1c1e; }
       .device-table tbody td, .device-table tbody tr:hover td, .device-table tr.is-down td { padding:0; border:none; background:none !important; }
       .device-table tbody tr.empty-row { display:block; }
       .device-table tbody tr.empty-row td { padding:24px 8px; }
-      .c-status { grid-area:status; } .c-device { grid-area:device; } .c-uptime { grid-area:uptime; }
+      .c-mdns { grid-area:mdns; color:var(--muted); }
+      .device-table tbody td.c-mdns.is-empty { display:none; }
+      .c-mdns:not(.is-empty)::before { content:'mDNS: '; color:var(--muted2); }
+      .c-status { grid-area:status; }.c-device { grid-area:device; } .c-uptime { grid-area:uptime; }
       .c-ports { grid-area:ports; } .c-conn { grid-area:conn; align-self:center; overflow:hidden; } .c-alerts { grid-area:alerts; justify-self:end; } .c-del { grid-area:del; justify-self:end; }
     }
   </style>
@@ -322,6 +325,7 @@
       <tr>
         <th data-sort="status"><button class="th-sort" onclick="sortBy('status')">Status</button></th>
         <th><span data-sort="name"><button class="th-sort" onclick="sortBy('name')">Device</button></span><span class="sort-extra" data-sort="ip"><button class="th-sort" onclick="sortBy('ip')">IP</button></span></th>
+        <th data-sort="mdns"><button class="th-sort" onclick="sortBy('mdns')" style="text-transform:none">mDNS NAME</button></th>
         <th data-sort="uptime"><button class="th-sort" onclick="sortBy('uptime')" title="Sort by 24h uptime">Uptime 24h</button></th>
         <th>Ports</th>
         <th>Connection</th>
@@ -330,7 +334,7 @@
       </tr>
     </thead>
     <tbody id="device-tbody">
-      <tr class="empty-row"><td colspan="7">No devices yet — click Scan Now</td></tr>
+      <tr class="empty-row"><td colspan="8">No devices yet — click Scan Now</td></tr>
     </tbody>
   </table>
 </div>
@@ -581,6 +585,7 @@
     return `<tr data-ip="${d.ip}"${dimStyle}${cls}${nav}>
       <td class="c-status">${_statusCell(d)}</td>
       <td class="c-device">${_nameCell(d)}<div class="dev-ip">${d.ip}${_roleTag(raw.ip)}</div></td>
+      <td class="c-mdns${d.mdns_name ? '' : ' is-empty'}">${d.mdns_name || '<span style="color:var(--dim)">—</span>'}</td>
       <td class="c-uptime">${_uptimeCell(d)}</td>
       <td class="c-ports">${_portsCell(d)}</td>
       <td class="c-conn">${_connectionCell(d)}</td>
@@ -621,6 +626,7 @@
     status: _urgency,
     ip:     d => _ipNum(d.ip),
     name:   d => (d.name || d.hostname || '').toLowerCase(),
+    mdns:   d => (d.mdns_name || '').toLowerCase(),
     uptime: d => d.monitored ? (d.uptime || {}).h24 : null,
   };
   if (_sort.key && !_SORT_KEYS[_sort.key]) _sort = {key: null, dir: 1};   // saved sort for a removed column
@@ -639,7 +645,7 @@
   function _matchesFilter(d) {
     if (!_filter) return true;
     const f = d.features || {};
-    return [d.ip, d.name, d.hostname, d.mac, d.vendor, d.connection?.device, d.connection?.ssid,f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
+    return [d.ip, d.name, d.hostname, d.mdns_name, d.mac,d.vendor, d.connection?.device, d.connection?.ssid,f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
       .some(v => v && String(v).toLowerCase().includes(_filter));
   }
 
@@ -672,11 +678,11 @@
     document.getElementById('device-count').textContent = _filter || ips ? `${visible.length} of ${_devices.length}` : '';
 
     if (!visible.length && ips) {
-      tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${_filter ? 'No connected devices match your search' : 'No connected devices in the device list'}</td></tr>`;
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="8">${_filter ?'No connected devices match your search' : 'No connected devices in the device list'}</td></tr>`;
     } else if (!visible.length && _filter) {
       const hidden = matching.length;   // matches that "Monitored only" is hiding
       const td = document.createElement('td');
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.textContent = `No devices match “${_filter}”` + (hidden ? ` — ${hidden} unmonitored ${hidden === 1 ? 'device matches' : 'devices match'}; turn off “Monitored only” to see ${hidden === 1 ? 'it' : 'them'}` : '');
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
@@ -685,10 +691,10 @@
     } else if (!visible.length) {
       if (_monitoredOnly && _devices.length) {
         tbody.innerHTML =
-          `<tr class="empty-row"><td colspan="7">No monitored devices yet</td></tr>` +
+          `<tr class="empty-row"><td colspan="8">No monitored devices yet</td></tr>` +
           _devices.map(d => _rowHtml(d, true)).join('');
       } else {
-        tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${_devices.length ? 'No monitored devices' : 'No devices yet — click Scan Now'}</td></tr>`;
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="8">${_devices.length ?'No monitored devices' : 'No devices yet — click Scan Now'}</td></tr>`;
       }
     } else {
       tbody.innerHTML = visible.map(d => _rowHtml(d, false)).join('');

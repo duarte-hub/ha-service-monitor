@@ -19,6 +19,10 @@ docker compose up -d
 
 Open `http://<host>:9099` in your browser.
 
+## mDNS names
+
+The Dashboard's mDNS name column is filled from device announcements and a search every 5 minutes. Multicast needs the container on the host network: set `network_mode: host` in Compose and remove the `ports:` section (in Unraid, set Network Type to Host). Farol then listens on the host's port 9099. mDNS stays within one network or VLAN unless your router or access points forward it.
+
 ## Aruba Instant
 
 Farol can read the Wi-Fi client list (access point and SSID) from an Aruba Instant virtual controller. Enable the controller's REST API (`configure terminal`, `allow-rest-api`, `end`, `commit apply`), then enter its address and login under Settings → Connections. Once set, SNMP is only used for switches. The controller's certificate fingerprint is saved on first use; changing the address clears the saved password. The controller settings are not synced, so enter them on each instance.
