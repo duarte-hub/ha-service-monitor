@@ -41,7 +41,7 @@ import aruba_instant
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -1474,7 +1474,10 @@ _MDNS_QUERY_INTERVAL = 300      # seconds between active searches
 _MDNS_NAME_TTL = 86_400         # forget a name that hasn't been seen for a day
 # Services whose instance name is usually what a person called the device
 _MDNS_NAMED_SERVICES = ("_airplay._tcp", "_companion-link._tcp", "_hap._tcp", "_ipp._tcp",
-                        "_printer._tcp", "_smb._tcp", "_workstation._tcp", "_home-assistant._tcp")
+                        "_printer._tcp", "_smb._tcp", "_workstation._tcp", "_home-assistant._tcp",
+                        "_shelly._tcp")
+# Factory names such as "shelly2pmg4-acebe6ea4518": a model followed by a hardware ID
+_MDNS_ID_NAME = re.compile(r".*[-_][0-9A-Fa-f]{12}")
 _mdns_hosts: dict[str, str] = {}              # "name.local" → IPv4, from A records
 _mdns_names: dict[str, dict] = {}             # ip → {(rank, name): last seen}
 
@@ -1538,6 +1541,8 @@ def _mdns_ingest(records: list) -> None:
         now = time.time()
         for ip, rank, name in found:
             name = _mdns_clean_name(name)
+            if name and _MDNS_ID_NAME.fullmatch(name):
+                rank = 9   # only shown when nothing better is advertised
             if name:
                 _mdns_names.setdefault(ip, {})[(rank, name)] = now
 
