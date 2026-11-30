@@ -3091,12 +3091,14 @@ def poll_once():
 # ---------------------------------------------------------------------------
 # Alerts — via Home Assistant companion app push notifications
 # ---------------------------------------------------------------------------
-def send_push(subject: str, body: str, critical: bool | None = None) -> bool:
+def send_push(subject: str, body: str, critical: bool | None = None,
+              target: str | None = None) -> bool:
     """Send a push notification via the HA companion app. Returns True on success."""
     try:
-        service_parts = NOTIFY_SERVICE.split(".", 1)
+        notify_target = target or NOTIFY_SERVICE
+        service_parts = notify_target.split(".", 1)
         if len(service_parts) != 2:
-            log.error("Invalid NOTIFY_SERVICE: %s", NOTIFY_SERVICE)
+            log.error("Invalid notify service: %s", notify_target)
             return False
         domain, service = service_parts
 
@@ -4282,11 +4284,31 @@ def api_logs_level():
 
 @app.route("/api/test_push", methods=["POST"])
 def api_test_push():
-    try:
-        send_push("Test notification", "Farol push notifications are working.")
+    # An optional "service" lets the Settings page test a selection before saving it
+    target = str((request.get_json(silent=True) or {}).get("service") or "").strip()
+    if target and not re.fullmatch(r"notify\.[a-z0-9_]+", target):
+        return jsonify({"ok": False, "error": "Service must look like notify.name"})
+    if send_push("Test notification", "Farol push notifications are working.", target=target or None):
         return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "Push failed — see Logs"})
+
+
+@app.route("/api/notify_services")
+def api_notify_services():
+    """List the notify.* services Home Assistant currently offers."""
+    try:
+        resp = requests.get(f"{HA_URL}/api/services", headers=ha_headers(), timeout=10)
+        resp.raise_for_status()
+        # send_message targets notify entities, which send_push does not supply
+        names = sorted(
+            f"notify.{name}"
+            for domain in resp.json() if domain.get("domain") == "notify"
+            for name in domain.get("services", {}) if name != "send_message"
+        )
+        return jsonify({"ok": True, "services": names})
     except Exception as e:
-        return jsonify({"ok": False, "error": str(e)})
+        log.warning("Failed to list notify services: %s", e)
+        return jsonify({"ok": False, "services": [], "error": str(e)})
 
 
 @app.route("/api/test_email", methods=["POST"])

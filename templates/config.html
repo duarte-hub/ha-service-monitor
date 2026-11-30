@@ -216,8 +216,13 @@
       </div>
     </div>
     <div class="field" style="max-width:400px;margin-bottom:0">
-      <label>HA notify service</label>
-      <input type="text" id="notify_service" placeholder="notify.mobile_app_iphone">
+      <label>Send push to</label>
+      <div style="display:flex;gap:8px">
+        <select id="notify_service_select" onchange="onNotifySelect()" style="flex:1;min-width:0"></select>
+        <button type="button" class="btn btn-secondary" onclick="loadNotifyServices(val('notify_service'))">Refresh</button>
+      </div>
+      <input type="text" id="notify_service" placeholder="notify.mobile_app_iphone" style="display:none;margin-top:8px">
+      <small id="notify-service-hint" style="color:var(--muted);font-size:.72rem"></small>
     </div>
   </div>
   <div class="sub">
@@ -490,7 +495,7 @@
       chk('push_alerts_enabled',  d.push_alerts_enabled   ?? true);
       chk('push_critical',        d.push_critical         ?? true);
       chk('email_alerts_enabled', d.email_alerts_enabled  ?? false);
-      set('notify_service', d.notify_service || '');
+      loadNotifyServices(d.notify_service || '');
       set('smtp_host', d.smtp_host || '');
       set('smtp_port', d.smtp_port || '587');
       set('smtp_user', d.smtp_user || '');
@@ -611,8 +616,51 @@
     if (p) document.getElementById('smtp_pass').value = '';
     flash('notif-status', 'Saved', 'ok');
   }
+  // The text input #notify_service always holds the value that gets saved; the
+  // dropdown fills it, and it is only shown for manual entry.
+  const _MANUAL = '__manual__';
+  function onNotifySelect() {
+    const v = val('notify_service_select');
+    const input = document.getElementById('notify_service');
+    input.style.display = v === _MANUAL ? '' : 'none';
+    if (v === _MANUAL) input.focus(); else input.value = v;
+    document.getElementById('notify-service-hint').textContent = v === _MANUAL ? '' : v;
+  }
+  async function loadNotifyServices(current) {
+    const sel = document.getElementById('notify_service_select');
+    const hint = document.getElementById('notify-service-hint');
+    set('notify_service', current);  // keep the saved value while the list loads
+    sel.replaceChildren(new Option(current || 'Loading…', current));
+    hint.textContent = 'Loading services from Home Assistant…';
+    let d;
+    try { d = await (await fetch('/api/notify_services')).json(); }
+    catch (e) { d = {ok: false, services: [], error: e.message}; }
+
+    // The user may have typed or picked something while we were waiting
+    const chosen = val('notify_service');
+    sel.replaceChildren(new Option('— Select a service —', ''));
+    const addGroup = (label, names, text) => {
+      if (!names.length) return;
+      const g = document.createElement('optgroup');
+      g.label = label;
+      names.forEach(n => g.appendChild(new Option(text(n), n)));
+      sel.appendChild(g);
+    };
+    const isMobile = n => n.startsWith('notify.mobile_app_');
+    addGroup('Mobile devices', d.services.filter(isMobile), n => n.slice('notify.mobile_app_'.length).replace(/_/g, ' '));
+    addGroup('Other notify services', d.services.filter(n => !isMobile(n)), n => n);
+    const missing = chosen && !d.services.includes(chosen);
+    if (missing) sel.add(new Option(chosen + (d.ok ? ' (not found in HA)' : ''), chosen));
+    sel.add(new Option('Enter manually…', _MANUAL));
+    sel.value = chosen;
+    document.getElementById('notify_service').style.display = 'none';
+
+    if (!d.ok) hint.textContent = 'Could not load the list — check the Home Assistant connection, or enter it manually.';
+    else if (missing) hint.textContent = 'The saved service is not in Home Assistant’s list.';
+    else hint.textContent = chosen;
+  }
   async function testPush() {
-    const r = await fetch('/api/test_push', {method:'POST'});
+    const r = await fetch('/api/test_push', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({service: val('notify_service').trim()})});
     const d = await r.json();
     flash('notif-status', d.ok ? 'Push sent!' : 'Error: ' + d.error, d.ok ? 'ok' : 'err');
   }
