@@ -41,7 +41,7 @@ import aruba_instant
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -1547,12 +1547,24 @@ def _mdns_ingest(records: list) -> None:
                 _mdns_names.setdefault(ip, {})[(rank, name)] = now
 
 
-def _mdns_name(ip: str) -> str:
-    """The best current mDNS name for an address, or ''."""
+def _mdns_name_list(ip: str) -> list[str]:
+    """Every current mDNS name for an address, best first.
+
+    Spellings that differ only in case or separators ("Studio Lights" and
+    "Studio-Lights") are one name; the best-ranked spelling is kept.
+    """
     cutoff = time.time() - _MDNS_NAME_TTL
     with _mdns_lock:
         names = [key for key, seen in _mdns_names.get(ip, {}).items() if seen >= cutoff]
-    return min(names)[1] if names else ""
+    unique: dict[str, str] = {}
+    for _, name in sorted(names):
+        unique.setdefault(re.sub(r"[\s_\-]+", "", name).lower(), name)
+    return list(unique.values())[:5]
+
+
+def _mdns_name(ip: str) -> str:
+    """The best current mDNS name for an address, or ''."""
+    return next(iter(_mdns_name_list(ip)), "")
 
 
 def _mdns_question(name: str) -> bytes:
@@ -3715,7 +3727,7 @@ def api_devices():
         if mac and mac in port_snap:
             dev["switch_port"] = port_snap[mac]
         dev["connection"] = _connection(dev, dev.get("switch_port"))
-        dev["mdns_name"] = _mdns_name(dev["ip"])
+        dev["mdns_names"] = _mdns_name_list(dev["ip"])
         result.append(dev)
     return jsonify(result)
 

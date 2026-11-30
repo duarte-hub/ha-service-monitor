@@ -117,6 +117,8 @@
     .port-unknown::before { background:var(--muted); opacity:.5; }
     .port-add { color:var(--muted); font-size:var(--fs-xs); cursor:pointer; padding:2px 4px; }
     .port-add:hover { color:var(--primary); }
+    .c-mdns { overflow-wrap:anywhere; }
+    .mdns-extra { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
     .conn-main { font-size:var(--fs-md); }
     .conn-sub  { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
     .conn-warn { color:var(--yellow); cursor:help; }
@@ -576,6 +578,13 @@
 
   function goDevice(ip) { window.location.href = '/device/' + ip; }
 
+  // `d` is the escaped copy from _rowHtml. Best name first, any others underneath.
+  function _mdnsCell(d) {
+    const names = d.mdns_names || [];
+    if (!names.length) return '<span style="color:var(--dim)">—</span>';
+    return names.map((n, i) => `<div class="${i ? 'mdns-extra' : ''}">${n}</div>`).join('');
+  }
+
   function _rowHtml(raw, dim) {
     const d = escDeep(raw);   // every cell below builds HTML from this copy
     const dimStyle = dim ? ' style="opacity:.3"' : '';
@@ -585,7 +594,7 @@
     return `<tr data-ip="${d.ip}"${dimStyle}${cls}${nav}>
       <td class="c-status">${_statusCell(d)}</td>
       <td class="c-device">${_nameCell(d)}<div class="dev-ip">${d.ip}${_roleTag(raw.ip)}</div></td>
-      <td class="c-mdns${d.mdns_name ? '' : ' is-empty'}">${d.mdns_name || '<span style="color:var(--dim)">—</span>'}</td>
+      <td class="c-mdns${d.mdns_names?.length ? '' : ' is-empty'}">${_mdnsCell(d)}</td>
       <td class="c-uptime">${_uptimeCell(d)}</td>
       <td class="c-ports">${_portsCell(d)}</td>
       <td class="c-conn">${_connectionCell(d)}</td>
@@ -626,7 +635,7 @@
     status: _urgency,
     ip:     d => _ipNum(d.ip),
     name:   d => (d.name || d.hostname || '').toLowerCase(),
-    mdns:   d => (d.mdns_name || '').toLowerCase(),
+    mdns:   d => (d.mdns_names?.[0] || '').toLowerCase(),
     uptime: d => d.monitored ? (d.uptime || {}).h24 : null,
   };
   if (_sort.key && !_SORT_KEYS[_sort.key]) _sort = {key: null, dir: 1};   // saved sort for a removed column
@@ -645,7 +654,7 @@
   function _matchesFilter(d) {
     if (!_filter) return true;
     const f = d.features || {};
-    return [d.ip, d.name, d.hostname, d.mdns_name, d.mac,d.vendor, d.connection?.device, d.connection?.ssid,f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
+    return [d.ip, d.name, d.hostname, ...(d.mdns_names || []), d.mac,d.vendor, d.connection?.device, d.connection?.ssid,f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
       .some(v => v && String(v).toLowerCase().includes(_filter));
   }
 
