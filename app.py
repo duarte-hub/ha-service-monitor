@@ -14,6 +14,10 @@ import logging
 import smtplib
 import ipaddress
 import threading
+import collections
+import contextlib
+import shlex
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -25,7 +29,10 @@ import subprocess
 
 import websocket
 import requests
+from waitress import serve
 from flask import Flask, render_template, jsonify, request, redirect
+
+import security
 
 # ---------------------------------------------------------------------------
 # Version
@@ -62,8 +69,8 @@ NOTIFY_SERVICE = os.environ.get("NOTIFY_SERVICE", "notify.mobile_app_iphoned")
 # ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
-_LOG_BUFFER: list[dict] = []
 _LOG_BUFFER_MAX = 2000
+_LOG_BUFFER: collections.deque = collections.deque(maxlen=_LOG_BUFFER_MAX)
 
 class _BufferHandler(logging.Handler):
     def emit(self, record):
@@ -79,8 +86,6 @@ class _BufferHandler(logging.Handler):
                 "src":   "http" if record.name == "werkzeug" else record.threadName,
                 "msg":   msg,
             })
-            if len(_LOG_BUFFER) > _LOG_BUFFER_MAX:
-                del _LOG_BUFFER[0]
         except Exception:
             self.handleError(record)
 
@@ -103,6 +108,8 @@ def _set_verbose(enabled: bool) -> None:
 # Flask app
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
+SYNC_KEY: str = os.environ.get("SYNC_KEY", "")   # shared secret for instance-to-instance sync
+security.init_app(app, os.path.dirname(os.environ.get("DB_PATH", "/data/farol.db")), lambda: SYNC_KEY)
 
 # Shared state
 monitor_state = {
@@ -128,23 +135,27 @@ def _atomic_write(path: str, data) -> None:
 _DB_PATH = os.environ.get("DB_PATH", "/data/farol.db")
 
 
-def _db_conn() -> sqlite3.Connection:
+@contextlib.contextmanager
+def _db_conn():
+    """One transaction per block: commit on success, roll back on error, always close."""
     conn = sqlite3.connect(_DB_PATH, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 def _db_init() -> None:
     os.makedirs(os.path.dirname(_DB_PATH), exist_ok=True)
-    conn = _db_conn()
-    try:
+    with _db_conn() as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS history (ip TEXT NOT NULL, ts REAL NOT NULL, up INTEGER NOT NULL, ms REAL)")
+        conn.execute("CREATE INDEX IF NOT EXISTS history_ts ON history (ts)")
         conn.execute("CREATE TABLE IF NOT EXISTS devices (ip TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
         conn.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')")
         conn.execute("CREATE TABLE IF NOT EXISTS mac_vendors (oui TEXT PRIMARY KEY, vendor TEXT NOT NULL DEFAULT '')")
         conn.execute("CREATE TABLE IF NOT EXISTS mac_ports (mac TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
-        conn.commit()
-    finally:
-        conn.close()
 
 
 try:
@@ -229,12 +240,13 @@ def _load_devices() -> dict:
     try:
         with _db_conn() as conn:
             rows = conn.execute("SELECT ip, data FROM devices").fetchall()
-        if rows:
+            migrated = conn.execute("SELECT 1 FROM kv WHERE key='devices_migrated'").fetchone()
+        if rows or migrated:
             devs = {}
             for row in rows:
                 try:
                     d = json.loads(row["data"])
-                    if not _is_docker_ip(d["ip"]):
+                    if security.is_ipv4(d["ip"]) and not _is_docker_ip(d["ip"]):
                         d["port_status"] = {}
                         devs[d["ip"]] = d
                 except Exception:
@@ -245,7 +257,8 @@ def _load_devices() -> dict:
     # migrate from JSON
     try:
         with open(_DEVICES_PATH) as fh:
-            devs = {d["ip"]: d for d in json.load(fh) if not _is_docker_ip(d["ip"])}
+            devs = {d["ip"]: d for d in json.load(fh)
+                    if security.is_ipv4(d.get("ip")) and not _is_docker_ip(d["ip"])}
         for d in devs.values():
             d["port_status"] = {}
         if devs:
@@ -255,29 +268,35 @@ def _load_devices() -> dict:
     except Exception:
         return {}
 
+_saved_rows: dict[str, str] = {}   # ip → JSON last written, so unchanged rows are skipped
+
 def _save_devices_bulk(devs: dict) -> None:
     try:
-        rows = [(ip, json.dumps(d)) for ip, d in devs.items()]
-        with _db_conn() as conn:
-            conn.executemany("INSERT OR REPLACE INTO devices (ip, data) VALUES (?, ?)", rows)
+        # The devices lock also keeps the cache and the table in step across threads
+        with _devices_lock:
+            rows = [(ip, blob) for ip, blob in ((ip, json.dumps(d)) for ip, d in devs.items())
+                    if _saved_rows.get(ip) != blob]
+            if rows:
+                with _db_conn() as conn:
+                    conn.executemany("INSERT OR REPLACE INTO devices (ip, data) VALUES (?, ?)", rows)
+                _saved_rows.update(rows)
     except Exception as e:
         log.warning("DB save devices bulk failed: %s", e)
 
 def _save_devices() -> None:
+    _save_devices_bulk(_devices)
+
+def _delete_device_row(ip: str) -> None:
     try:
         with _devices_lock:
-            devs = dict(_devices)
-        _save_devices_bulk(devs)
+            with _db_conn() as conn:
+                conn.execute("DELETE FROM devices WHERE ip = ?", (ip,))
+                conn.execute("DELETE FROM history WHERE ip = ?", (ip,))
+                # Stops an old devices.json being re-imported once the table is empty
+                conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('devices_migrated', '1')")
+            _saved_rows.pop(ip, None)
     except Exception as e:
-        log.error("Failed to save devices: %s", e)
-
-def _db_upsert_device(d: dict) -> None:
-    try:
-        with _db_conn() as conn:
-            conn.execute("INSERT OR REPLACE INTO devices (ip, data) VALUES (?, ?)",
-                         (d["ip"], json.dumps(d)))
-    except Exception as e:
-        log.error("DB upsert device %s: %s", d.get("ip"), e)
+        log.error("DB delete device %s: %s", ip, e)
 
 _devices = _load_devices()
 _seen_device_ips: set = set(_devices.keys())
@@ -353,7 +372,8 @@ def _parse_nmap_ports_xml(xml: str) -> dict[str, list[int]]:
 
 def _do_port_scan(ips: list[str], ports_str: str) -> None:
     """Scan specific ports on a list of IPs; merge any open ports into device records."""
-    if not ips or not ports_str.strip():
+    ips = [ip for ip in ips if security.is_ipv4(ip)]
+    if not ips or not ports_str.strip() or not security.is_port_spec(ports_str):
         return
     try:
         result = subprocess.run(
@@ -450,21 +470,16 @@ _NMAP_ALL_CONCURRENCY = 4
 
 def _run_nmap_all(ips: list) -> None:
     global _nmap_all_status
-    sem = threading.Semaphore(_NMAP_ALL_CONCURRENCY)
 
     def _one(ip: str) -> None:
-        with sem:
-            _run_nmap_full(ip)
-            with _nmap_all_lock:
-                _nmap_all_status["done"] += 1
-                if _nmap_scan_results.get(ip, {}).get("status") == "error":
-                    _nmap_all_status["errors"] += 1
+        _run_nmap_full(ip)
+        with _nmap_all_lock:
+            _nmap_all_status["done"] += 1
+            if _nmap_scan_results.get(ip, {}).get("status") == "error":
+                _nmap_all_status["errors"] += 1
 
-    threads = [threading.Thread(target=_one, args=(ip,), daemon=True) for ip in ips]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    with ThreadPoolExecutor(max_workers=_NMAP_ALL_CONCURRENCY) as pool:
+        list(pool.map(_one, ips))
     with _nmap_all_lock:
         _nmap_all_status["state"] = "done"
     log.info("Nmap all-hosts scan complete: %d/%d, %d errors",
@@ -962,6 +977,9 @@ def _snmp_bridge_scan_loop() -> None:
 
 def _do_scan(network: str) -> None:
     global _scan_status
+    if not security.is_scan_network(network):
+        _scan_status = {"state": "error", "message": "Network must be an IPv4 address or CIDR (/16 or smaller)"}
+        return
     _scan_status = {"state": "running", "message": f"Scanning {network}…"}
     try:
         result = subprocess.run(
@@ -1305,6 +1323,8 @@ def _parse_der_cert(der: bytes) -> dict | None:
 def _tls_cert(ip: str, port: int, timeout: float = 3.0) -> dict | None:
     """Return TLS certificate details for host:port, or None."""
     import ssl
+    # Verification is off on purpose: we only inspect the certificate (self-signed
+    # ones included) and never send data over this connection.
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_mode    = ssl.CERT_NONE
@@ -1559,7 +1579,8 @@ def _feature_probe_loop() -> None:
                 for ip, d in _devices.items()
                 if d.get("monitored") and d.get("status") == "up"
             ]
-        for ip, dev in targets:
+        def _probe(target) -> None:
+            ip, dev = target
             try:
                 features = _probe_device_features_once(ip, dev)
                 log.debug("Feature probe %s: snmp=%s onvif=%s protocols=%s",
@@ -1567,9 +1588,12 @@ def _feature_probe_loop() -> None:
                 with _devices_lock:
                     if ip in _devices:
                         _devices[ip]["features"] = features
-                _save_devices()
             except Exception as e:
                 log.debug("Feature probe %s failed: %s", ip, e)
+
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="probe") as pool:
+            list(pool.map(_probe, targets))
+        _save_devices()
         time.sleep(_FEATURE_PROBE_INTERVAL)
 
 
@@ -1590,82 +1614,131 @@ def _seed_device(ip: str, name: str, ports: list[int]) -> None:
         _save_devices()
 
 # ---------------------------------------------------------------------------
-# Uptime history (in-memory ring buffer — not persisted, resets on restart)
+# Uptime history (kept in memory for fast reads, mirrored to SQLite)
 # ---------------------------------------------------------------------------
-_device_history: dict[str, list] = {}  # ip -> [{ts: float, up: bool}, ...]
+_device_history: dict[str, collections.deque] = {}  # ip -> deque[(ts, up, ms)], oldest first
+_history_lock = threading.Lock()
 _HISTORY_TTL = 90_000  # keep 25 h so the 24 h window is always fully populated
+_history_pruned_at = 0.0
 
 
-def _record_history(ip: str, up: bool, latency: float | None = None) -> None:
-    now  = time.time()
-    hist = _device_history.setdefault(ip, [])
-    hist.append({"ts": now, "up": up, "ms": latency})
-    cutoff = now - _HISTORY_TTL
-    i = 0
-    while i < len(hist) and hist[i]["ts"] < cutoff:
-        i += 1
-    if i:
-        del hist[:i]
+def _record_history(ip: str, up: bool, latency: float | None = None, ts: float | None = None) -> None:
+    ts = time.time() if ts is None else ts
+    with _history_lock:
+        hist = _device_history.setdefault(ip, collections.deque())
+        hist.append((ts, up, latency))
+        while hist and hist[0][0] < ts - _HISTORY_TTL:
+            hist.popleft()
+
+
+def _persist_history(rows: list) -> None:
+    """Write one ping cycle in a single transaction; prune expired rows hourly."""
+    global _history_pruned_at
+    try:
+        with _db_conn() as conn:
+            conn.executemany("INSERT INTO history (ip, ts, up, ms) VALUES (?, ?, ?, ?)", rows)
+            if time.time() - _history_pruned_at > 3600:
+                _history_pruned_at = time.time()
+                conn.execute("DELETE FROM history WHERE ts < ?", (_history_pruned_at - _HISTORY_TTL,))
+    except Exception as e:
+        log.warning("Failed to save history: %s", e)
+
+
+def _load_history() -> None:
+    try:
+        with _db_conn() as conn:
+            rows = conn.execute("SELECT ip, ts, up, ms FROM history WHERE ts >= ? ORDER BY ts",
+                                (time.time() - _HISTORY_TTL,)).fetchall()
+        for row in rows:
+            _record_history(row["ip"], bool(row["up"]), row["ms"], ts=row["ts"])
+    except Exception as e:
+        log.warning("Failed to load history: %s", e)
+
+
+_load_history()
+
+
+def _history_snapshot(ip: str) -> list:
+    with _history_lock:
+        return list(_device_history.get(ip, ()))
 
 
 def _uptime_stats(ip: str) -> dict:
-    hist = _device_history.get(ip, [])
-    now  = time.time()
-    def _pct(window: float):
-        cutoff  = now - window
-        samples = [e["up"] for e in hist if e["ts"] >= cutoff]
-        return round(100 * sum(samples) / len(samples)) if samples else None
-    return {"m1": _pct(60), "h1": _pct(3600), "h24": _pct(86400)}
+    """Percentage up over 1 min / 1 h / 24 h in a single newest-first pass."""
+    now = time.time()
+    windows = (("m1", 60), ("h1", 3600), ("h24", 86400))
+    result, total, ups, w = {}, 0, 0, 0
+    for ts, up, _ in reversed(_history_snapshot(ip)):
+        while w < len(windows) and ts < now - windows[w][1]:
+            result[windows[w][0]] = round(100 * ups / total) if total else None
+            w += 1
+        if w == len(windows):
+            break
+        total += 1
+        ups += up
+    for name, _ in windows[w:]:
+        result[name] = round(100 * ups / total) if total else None
+    return result
 
 
 def _history_buckets(ip: str) -> dict:
     """Return bucketed availability and latency arrays for the device detail page."""
-    hist = _device_history.get(ip, [])
+    hist = _history_snapshot(ip)
     now  = time.time()
-    def _avail(window: float, n: int) -> list:
+
+    def _buckets(window: float, n: int):
         size = window / n
-        result = []
-        for i in range(n):
-            t_end   = now - (n - 1 - i) * size
-            t_start = t_end - size
-            samples = [e["up"] for e in hist if t_start <= e["ts"] < t_end]
-            result.append(round(100 * sum(samples) / len(samples)) if samples else None)
-        return result
-    def _lat(window: float, n: int) -> list:
-        size = window / n
-        result = []
-        for i in range(n):
-            t_end   = now - (n - 1 - i) * size
-            t_start = t_end - size
-            samples = [e["ms"] for e in hist
-                       if t_start <= e["ts"] < t_end and e.get("up") and e.get("ms") is not None]
-            result.append(round(sum(samples) / len(samples), 1) if samples else None)
-        return result
-    return {
-        "h1":     _avail(3600,  30),   # 1 h  → 30 × 2-min buckets
-        "h24":    _avail(86400, 48),   # 24 h → 48 × 30-min buckets
-        "lat_h1": _lat(3600,  30),
-        "lat_h24":_lat(86400, 48),
-    }
+        total, ups, lat = [0] * n, [0] * n, [[] for _ in range(n)]
+        for ts, up, ms in hist:
+            i = int((ts - (now - window)) // size)
+            if 0 <= i < n:
+                total[i] += 1
+                ups[i] += up
+                if up and ms is not None:
+                    lat[i].append(ms)
+        return ([round(100 * ups[i] / total[i]) if total[i] else None for i in range(n)],
+                [round(sum(v) / len(v), 1) if v else None for v in lat])
+
+    h1, lat_h1   = _buckets(3600,  30)   # 1 h  → 30 × 2-min buckets
+    h24, lat_h24 = _buckets(86400, 48)   # 24 h → 48 × 30-min buckets
+    return {"h1": h1, "h24": h24, "lat_h1": lat_h1, "lat_h24": lat_h24}
 
 
 def _last_port_check_due() -> bool:
+    """True once per PORT_INTERVAL. Call once per cycle: the answer covers every device."""
     global _last_port_check
-    import time as _time
-    now = _time.monotonic()
+    now = time.monotonic()
     if now - _last_port_check >= PORT_INTERVAL:
         _last_port_check = now
         return True
     return False
 
 
+_PING_WORKERS = 16
+
+
+def _check_device(dev: dict, ports_due: bool) -> tuple:
+    """Network I/O only, so it is safe to run in parallel."""
+    up, latency = _ping_host(dev["ip"])
+    ports = dev.get("ports") or []
+    new_ps = {str(p): _check_port(dev["ip"], p) for p in ports} if ports and ports_due else None
+    return dev, up, latency, new_ps
+
+
 def _ping_monitored() -> None:
     with _devices_lock:
         targets = [d.copy() for d in _devices.values() if d.get("monitored")]
-    for dev in targets:
+    if not targets:
+        return
+    ports_due = _last_port_check_due()
+    with ThreadPoolExecutor(max_workers=_PING_WORKERS, thread_name_prefix="ping") as pool:
+        results = list(pool.map(lambda d: _check_device(d, ports_due), targets))
+
+    # State changes and alerts stay on this one thread
+    history_rows: list = []
+    for dev, up, latency, new_ps in results:
         ip   = dev["ip"]
         prev = dev.get("status", "unknown")
-        up, latency = _ping_host(ip)
         now  = datetime.now(timezone.utc).isoformat()
 
         if up:
@@ -1686,7 +1759,9 @@ def _ping_monitored() -> None:
                 _devices[ip]["status"] = "down"
             # while streak is building, leave status unchanged
 
-        _record_history(ip, up, latency)
+        ts = time.time()
+        _record_history(ip, up, latency, ts=ts)
+        history_rows.append((ip, ts, int(up), latency))
         label = dev.get("name") or dev.get("hostname") or ip
         mode  = dev.get("alert_mode") or "default"
         log.debug("monitored %s (%s): %s (streak=%d)", label, ip, "up" if up else "down", _down_streak.get(ip, 0))
@@ -1697,13 +1772,9 @@ def _ping_monitored() -> None:
             if notify_recovery:
                 maybe_alert(f"device_{ip}_recovery", f"{label} back online", f"{ip} is responding again", mode=mode)
 
-        ports = dev.get("ports") or []
-        if ports and _last_port_check_due():
+        if new_ps is not None:
             prev_ps = dev.get("port_status", {})
-            new_ps  = {str(p): _check_port(ip, p) for p in ports}
-            with _devices_lock:
-                if ip in _devices:
-                    _devices[ip]["port_status"] = new_ps
+            shown: dict = {}
             for p_str, port_up in new_ps.items():
                 key = f"{ip}:{p_str}"
                 if port_up:
@@ -1712,6 +1783,9 @@ def _ping_monitored() -> None:
                     _port_down_streak[key] = _port_down_streak.get(key, 0) + 1
                 confirmed_closed = not port_up and _port_down_streak[key] >= PORT_CONFIRMS
                 prev_up = prev_ps.get(p_str)
+                # Leave the status alone while the streak is building, otherwise the
+                # alert below never fires when PORT_CONFIRMS is above 1
+                shown[p_str] = port_up if port_up or confirmed_closed else prev_up
                 if confirmed_closed and prev_up is not False:
                     log.debug("port %s streak=%d", key, _port_down_streak[key])
                     maybe_alert(f"port_{ip}_{p_str}", f"{label} port {p_str} closed", f"{ip}:{p_str} is not responding", mode=mode)
@@ -1719,6 +1793,11 @@ def _ping_monitored() -> None:
                     log.info("Port %s:%s back online", ip, p_str)
                     if notify_recovery:
                         maybe_alert(f"port_{ip}_{p_str}_recovery", f"{label} port {p_str} open", f"{ip}:{p_str} is responding again", mode=mode)
+            with _devices_lock:
+                if ip in _devices:
+                    _devices[ip]["port_status"] = shown
+
+    _persist_history(history_rows)
 
 # ---------------------------------------------------------------------------
 # SNMP device discovery
@@ -1827,6 +1906,9 @@ def _mac_vendor(mac: str) -> str:
 
 def _snmpwalk(host: str, community: str, oid: str, timeout: int = 10, port: int = 161) -> list[tuple[str, str]]:
     """Run snmpwalk -v2c, return [(oid_str, value_str)] or [] on error."""
+    if not security.is_host(host):
+        log.warning("snmpwalk: refusing invalid host %r", host)
+        return []
     try:
         target = f"{host}:{port}" if port != 161 else host
         r = subprocess.run(
@@ -1854,6 +1936,9 @@ def _snmpwalk(host: str, community: str, oid: str, timeout: int = 10, port: int 
 
 def _snmpset(host: str, community: str, oid: str, type_char: str, value: str, port: int = 161, timeout: int = 10) -> bool:
     """Run snmpset -v2c. type_char is i/u/s/etc. Returns True on success."""
+    if not security.is_host(host):
+        log.warning("snmpset: refusing invalid host %r", host)
+        return False
     try:
         target = f"{host}:{port}" if port != 161 else host
         r = subprocess.run(
@@ -2508,6 +2593,7 @@ _CONFIG_FIELDS = {
     "peer_url":               {"label": "Peer instance URL",               "default": ""},
     "alert_role":             {"label": "Alert role",                      "default": "standalone"},
     "auto_sync_peer":         {"label": "Auto-sync to peer on change",     "default": "false"},
+    "sync_key":               {"label": "Sync key (same on both instances)", "default": "", "secret": True},
 }
 
 def _load_config() -> dict:
@@ -2616,7 +2702,9 @@ def _apply_config(data: dict) -> None:
     if "port_interval"          in data: PORT_INTERVAL          = max(5, int(data["port_interval"]   or 30))
     if "port_confirms"          in data: PORT_CONFIRMS          = max(1, int(data["port_confirms"]   or 1))
     if "service_confirms"       in data: SERVICE_CONFIRMS       = max(1, int(data["service_confirms"] or 1))
-    if "peer_url"               in data: PEER_URL               = data["peer_url"]                 or ""
+    global SYNC_KEY
+    if "sync_key"               in data: SYNC_KEY               = data["sync_key"] or os.environ.get("SYNC_KEY", "")
+    if "peer_url"               in data: PEER_URL              = data["peer_url"]                 or ""
     if "alert_role"             in data: ALERT_ROLE             = data["alert_role"]               or "standalone"
     if "auto_sync_peer"         in data: AUTO_SYNC_PEER         = str(data["auto_sync_peer"]).lower() in ("true", "1", "yes")
     if "snmp_community"         in data: SNMP_COMMUNITY         = data["snmp_community"] or "public"
@@ -3271,9 +3359,10 @@ def _trigger_auto_sync():
         return
     def _push():
         try:
-            bundle = _build_sync_bundle()
-            r = requests.post(f"{PEER_URL.rstrip('/')}/api/sync/import", json=bundle, timeout=15)
-            r.raise_for_status()
+            if not SYNC_KEY:
+                log.warning("Auto-sync skipped: no sync key set")
+                return
+            _peer_request("POST", "/api/sync/import", json=_build_sync_bundle())
             log.info("Auto-sync: pushed to peer %s", PEER_URL)
         except Exception as e:
             log.warning("Auto-sync push failed: %s", e)
@@ -3293,11 +3382,13 @@ def _ha_poller_loop():
 
 def _device_ping_loop():
     while True:
+        started = time.monotonic()
         try:
             _ping_monitored()
         except Exception as e:
             log.exception("Ping monitoring error: %s", e)
-        time.sleep(POLL_INTERVAL)
+        # Keep a steady cadence: time spent checking counts towards the interval
+        time.sleep(max(1.0, POLL_INTERVAL - (time.monotonic() - started)))
 
 
 # ---------------------------------------------------------------------------
@@ -3328,12 +3419,13 @@ def api_health():
 @app.route("/api/devices")
 def api_devices():
     with _devices_lock:
-        devs = sorted(_devices.values(), key=lambda d: [int(x) for x in d["ip"].split(".")])
+        devs = [dict(d) for d in sorted(_devices.values(),
+                                        key=lambda d: ipaddress.IPv4Address(d["ip"]))]
     with _mac_port_lock:
         port_snap = dict(_mac_to_port)
     result = []
-    for d in devs:
-        dev = dict(d)
+    for dev in devs:
+        d = dev
         if dev.get("monitored"):
             dev["uptime"] = _uptime_stats(d["ip"])
         mac = (dev.get("mac") or "").lower()
@@ -3362,22 +3454,26 @@ def api_device_get(ip):
 
 @app.route("/api/devices/<ip>", methods=["PATCH"])
 def api_device_patch(ip):
+    fields, bad = security.clean_device_fields(request.json or {})
+    if bad:
+        return jsonify({"error": "Invalid value for: " + ", ".join(bad)}), 400
     with _devices_lock:
         if ip not in _devices:
             return jsonify({"error": "not found"}), 404
-        for k in ("name", "monitored", "ports", "alert_mode"):
-            if k in (request.json or {}):
-                _devices[ip][k] = request.json[k]
+        _devices[ip].update(fields)
         _save_devices()
-        _trigger_auto_sync()
-        return jsonify(_devices[ip])
+        dev = dict(_devices[ip])
+    _trigger_auto_sync()
+    return jsonify(dev)
 
 
 @app.route("/api/devices/<ip>", methods=["DELETE"])
 def api_device_delete(ip):
     with _devices_lock:
         _devices.pop(ip, None)
-        _save_devices()
+        _delete_device_row(ip)
+    with _history_lock:
+        _device_history.pop(ip, None)
     _trigger_auto_sync()
     return jsonify({"ok": True})
 
@@ -3445,9 +3541,15 @@ def api_nmap_result(ip):
 
 @app.route("/api/scan", methods=["POST"])
 def api_scan():
-    if _scan_status.get("state") == "running":
-        return jsonify({"status": "error", "message": "Scan already running"}), 409
+    global _scan_status
     network = (request.json or {}).get("network") or _local_network()
+    if not security.is_scan_network(network):
+        return jsonify({"status": "error",
+                        "message": "Network must be an IPv4 address or CIDR (/16 or smaller)"}), 400
+    with _devices_lock:   # check and claim in one step so two scans can't start
+        if _scan_status.get("state") == "running":
+            return jsonify({"status": "error", "message": "Scan already running"}), 409
+        _scan_status = {"state": "running", "message": "Starting…"}
     threading.Thread(target=_do_scan, args=(network,), daemon=True).start()
     return jsonify({"status": "started", "network": network})
 
@@ -3462,8 +3564,8 @@ def api_snmp_devices():
     global _snmp_devices
     if request.method == "POST":
         data = request.json or {}
-        if not data.get("host"):
-            return jsonify({"ok": False, "error": "host required"}), 400
+        if not security.is_host(data.get("host")):
+            return jsonify({"ok": False, "error": "A valid host is required"}), 400
         device = {
             "id":        str(uuid.uuid4()),
             "name":      data.get("name") or data["host"],
@@ -3492,6 +3594,8 @@ def api_snmp_device(device_id):
         return jsonify({"ok": True})
     # PUT — update existing device
     data = request.json or {}
+    if data.get("host") and not security.is_host(data["host"]):
+        return jsonify({"ok": False, "error": "Invalid host"}), 400
     with _snmp_lock:
         for d in _snmp_devices:
             if d["id"] == device_id:
@@ -3513,8 +3617,8 @@ def api_snmp_test():
     community = data.get("community", "public")
     dev_type  = data.get("type", "")
     port      = int(data.get("port", 161) or 161)
-    if not host:
-        return jsonify({"ok": False, "error": "host required"}), 400
+    if not security.is_host(host) or not security.is_port_number(port):
+        return jsonify({"ok": False, "error": "A valid host and port are required"}), 400
     rows = _snmpwalk(host, community, "1.3.6.1.2.1.1.1.0", timeout=5, port=port)
     if not rows:
         # Meraki MX may not respond to sysDescr but does respond to devTable
@@ -3562,6 +3666,11 @@ def api_snmp_port_action():
 
     if not switch_ip or not if_idx or action not in ("bounce", "disable", "enable"):
         return jsonify({"ok": False, "error": "switch_ip, if_idx, and action (bounce|disable|enable) are required"}), 400
+    if not re.fullmatch(r"\d{1,9}", str(if_idx)):
+        return jsonify({"ok": False, "error": "if_idx must be a number"}), 400
+    if switch_ip not in _devices and not any(s.get("ip") == switch_ip for s in SNMP_SWITCHES):
+        return jsonify({"ok": False, "error": "Unknown switch"}), 400
+    if_idx = int(if_idx)
 
     community = _snmp_community_for(switch_ip)
     snmp_port = _snmp_port_for(switch_ip)
@@ -3814,7 +3923,9 @@ def api_ipam_refresh():
 def api_meraki_networks():
     data   = request.json or {}
     key    = data.get("api_key") or MERAKI_API_KEY
-    org_id = data.get("org_id", "")
+    org_id = str(data.get("org_id") or "")
+    if org_id and not re.fullmatch(r"[A-Za-z0-9_-]+", org_id):
+        return jsonify({"ok": False, "error": "Invalid org ID"}), 400
     if not key:
         return jsonify({"ok": False, "error": "API key required"}), 400
     if org_id:
@@ -3847,6 +3958,8 @@ def api_meraki_api_test():
         return jsonify({"ok": False, "error": "API key required"}), 400
     if not net_id:
         return jsonify({"ok": False, "error": "Network ID required"}), 400
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", str(net_id)):
+        return jsonify({"ok": False, "error": "Invalid network ID"}), 400
     clients = _meraki_api_get(f"/networks/{net_id}/clients", key, {"timespan": 3600, "perPage": 5})
     if clients is None:
         return jsonify({"ok": False, "error": "API request failed — check key and network ID"}), 400
@@ -3932,6 +4045,10 @@ def _primary_peer_check_loop() -> None:
             log.debug("Primary peer check error: %s", e)
 
 
+# Instance-specific settings that must not propagate to the peer
+_SYNC_EXCLUDE = {"peer_url", "alert_role", "sync_key"}
+
+
 def _build_sync_bundle() -> dict:
     """Collect all syncable settings into a portable bundle."""
     with _devices_lock:
@@ -3942,7 +4059,6 @@ def _build_sync_bundle() -> dict:
     with _snmp_lock:
         snmp = list(_snmp_devices)
     # Exclude instance-specific keys that must not propagate to the peer
-    _SYNC_EXCLUDE = {"peer_url", "alert_role"}
     config_export = {k: v for k, v in _runtime_config.items() if k in _CONFIG_FIELDS and k not in _SYNC_EXCLUDE}
     return {"config": config_export, "snmp_devices": snmp, "devices": device_settings}
 
@@ -3953,37 +4069,40 @@ def _apply_sync_bundle(data: dict) -> dict:
     counts: dict = {}
     cfg = data.get("config", {})
     if cfg:
-        merged = {k: v for k, v in cfg.items() if k in _CONFIG_FIELDS and k not in {"peer_url", "alert_role"}}
-        _runtime_config.update(merged)
-        _save_config(_runtime_config)
-        _apply_config(_runtime_config)
+        merged, bad = _clean_config({k: v for k, v in cfg.items() if k not in _SYNC_EXCLUDE})
+        if bad:
+            log.warning("Sync import: ignored invalid settings: %s", ", ".join(bad))
+        with _config_lock:
+            _runtime_config.update(merged)
+            _save_config(_runtime_config)
+            _apply_config(_runtime_config)
         counts["config"] = len(merged)
     snmp = data.get("snmp_devices")
-    if snmp is not None:
+    if isinstance(snmp, list):
+        snmp = [d for d in snmp if isinstance(d, dict) and d.get("id")
+                and security.is_host(d.get("host")) and security.is_port_number(d.get("port", 161))]
         with _snmp_lock:
             _snmp_devices = snmp
             _save_snmp_devices()
         counts["snmp_devices"] = len(snmp)
-    devices = data.get("devices", [])
+    imported = 0
     with _devices_lock:
-        for d in devices:
-            ip = d.get("ip")
-            if not ip:
+        for d in data.get("devices") or []:
+            if not isinstance(d, dict) or not security.is_ipv4(d.get("ip")):
                 continue
-            if ip in _devices:
-                for k in ("name", "monitored", "ports", "alert_mode"):
-                    if k in d:
-                        _devices[ip][k] = d[k]
-            else:
+            ip = d["ip"]
+            fields, _ = security.clean_device_fields(d)
+            if ip not in _devices:
                 _devices[ip] = {
                     "ip": ip, "mac": "", "vendor": "", "hostname": "",
-                    "name": d.get("name", ""), "monitored": d.get("monitored", False),
-                    "alert_mode": d.get("alert_mode", "default"),
+                    "name": "", "monitored": False, "alert_mode": "default",
                     "status": "unknown", "last_seen": None, "ping_latency_ms": None,
-                    "ports": d.get("ports", []), "port_status": {},
+                    "ports": [], "port_status": {},
                 }
+            _devices[ip].update(fields)
+            imported += 1
         _save_devices()
-    counts["devices"] = len(devices)
+    counts["devices"] = imported
     return counts
 
 
@@ -4012,15 +4131,37 @@ def api_sync_import():
     return jsonify({"ok": True, "imported": counts})
 
 
+def _peer_request(method: str, path: str, **kwargs):
+    """Call the configured peer with the sync key. Redirects are refused so it can't leak."""
+    resp = requests.request(method, f"{PEER_URL.rstrip('/')}{path}", timeout=15,
+                            headers={security.SYNC_HEADER: SYNC_KEY}, allow_redirects=False, **kwargs)
+    if resp.status_code == 401:
+        raise RuntimeError("Peer rejected the sync key — set the same key on both instances")
+    if resp.status_code != 200:
+        raise RuntimeError(f"Peer returned HTTP {resp.status_code}")
+    return resp
+
+
+def _sync_peer_error() -> str:
+    """Why a manual push/pull can't run, or '' if it can."""
+    requested = str((request.json or {}).get("peer_url") or "").rstrip("/")
+    if not PEER_URL:
+        return "Save the peer URL first"
+    if requested and requested != PEER_URL.rstrip("/"):
+        return "Peer URL has unsaved changes — save it first"
+    if not SYNC_KEY:
+        return "Set a sync key first (the same on both instances)"
+    return ""
+
+
 @app.route("/api/sync/push", methods=["POST"])
 def api_sync_push():
-    peer = ((request.json or {}).get("peer_url") or PEER_URL or "").rstrip("/")
-    if not peer:
-        return jsonify({"ok": False, "error": "Peer URL not configured"}), 400
+    error = _sync_peer_error()
+    if error:
+        return jsonify({"ok": False, "error": error}), 400
+    peer = PEER_URL.rstrip("/")
     try:
-        bundle = _build_sync_bundle()
-        resp = requests.post(f"{peer}/api/sync/import", json=bundle, timeout=15)
-        resp.raise_for_status()
+        resp = _peer_request("POST", "/api/sync/import", json=_build_sync_bundle())
         result = resp.json().get("imported", {})
         log.info("Sync push to %s: %s", peer, result)
         return jsonify({"ok": True, "peer": peer, "imported": result})
@@ -4031,12 +4172,12 @@ def api_sync_push():
 
 @app.route("/api/sync/pull", methods=["POST"])
 def api_sync_pull():
-    peer = ((request.json or {}).get("peer_url") or PEER_URL or "").rstrip("/")
-    if not peer:
-        return jsonify({"ok": False, "error": "Peer URL not configured"}), 400
+    error = _sync_peer_error()
+    if error:
+        return jsonify({"ok": False, "error": error}), 400
+    peer = PEER_URL.rstrip("/")
     try:
-        resp = requests.get(f"{peer}/api/sync/export", timeout=15)
-        resp.raise_for_status()
+        resp = _peer_request("GET", "/api/sync/export")
         counts = _apply_sync_bundle(resp.json())
         log.info("Sync pull from %s: %s", peer, counts)
         return jsonify({"ok": True, "peer": peer, "imported": counts})
@@ -4045,23 +4186,98 @@ def api_sync_pull():
         return jsonify({"ok": False, "error": str(e)}), 502
 
 
+def _docker_run_args(info: dict) -> list:
+    """Rebuild the `docker run` options of an existing container from `docker inspect`."""
+    host = info.get("HostConfig") or {}
+    args = ["docker", "run", "-d", "--name", "farol"]
+
+    for m in info.get("Mounts") or []:
+        source = m.get("Name") if m.get("Type") == "volume" else m.get("Source")
+        if m.get("Type") in ("bind", "volume") and source:
+            suffix = "" if m.get("RW", True) else ":ro"
+            args += ["-v", f"{source}:{m['Destination']}{suffix}"]
+
+    policy = host.get("RestartPolicy") or {}
+    name = policy.get("Name") or "unless-stopped"
+    if name == "on-failure" and policy.get("MaximumRetryCount"):
+        name += f":{policy['MaximumRetryCount']}"
+    args += ["--restart", name]
+
+    network = host.get("NetworkMode") or "default"
+    if network not in ("default", "bridge"):
+        args += ["--network", network]
+        endpoint = ((info.get("NetworkSettings") or {}).get("Networks") or {}).get(network) or {}
+        static_ip = (endpoint.get("IPAMConfig") or {}).get("IPv4Address")
+        if static_ip:
+            args += ["--ip", static_ip]
+    if network != "host" and not network.startswith("container:"):
+        for container_port, bindings in (host.get("PortBindings") or {}).items():
+            for b in bindings or []:
+                ip = f"{b['HostIp']}:" if b.get("HostIp") else ""
+                args += ["-p", f"{ip}{b.get('HostPort', '')}:{container_port}"]
+
+    if host.get("Privileged"):
+        args.append("--privileged")
+    for flag, key in (("--cap-add", "CapAdd"), ("--security-opt", "SecurityOpt"),
+                      ("--add-host", "ExtraHosts"), ("--group-add", "GroupAdd")):
+        for value in host.get(key) or []:
+            args += [flag, value]
+    for key, value in ((info.get("Config") or {}).get("Labels") or {}).items():
+        args += ["--label", f"{key}={value}"]
+    return args
+
+
+def _restart_script(run_args: list, env_file: str) -> str:
+    """Swap containers, keeping the old one until the new one is seen to stay up."""
+    run = shlex.join(run_args + ["--env-file", env_file, "farol:latest"])
+    return (
+        "sleep 2; docker rm -f farol-previous >/dev/null 2>&1; "
+        "docker stop farol && docker rename farol farol-previous || { docker start farol; "
+        f"rm -f {shlex.quote(env_file)}; exit 1; }}; "
+        f"if {run} && sleep 20 && "
+        "[ \"$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' farol)\" = 'true 0' ]; "
+        "then docker rm farol-previous; "
+        "else docker rm -f farol >/dev/null 2>&1; docker rename farol-previous farol; docker start farol; fi; "
+        f"rm -f {shlex.quote(env_file)}"
+    )
+
+
+_update_lock = threading.Lock()
+
+
 @app.route("/api/update", methods=["POST"])
 def api_update():
-    """Rebuild image from /app-src and restart with preserved settings."""
+    """Rebuild image from /app-src and restart with the current container's settings."""
+    if not _update_lock.acquire(blocking=False):
+        return jsonify({"status": "error", "message": "Update already in progress"}), 409
 
     def _do_update():
+        env_file = "/app-src/container.env"
+        handed_off = False
         try:
             inspect = subprocess.run(
-                ["docker", "inspect", "farol", "--format", "{{json .Config.Env}}"],
-                capture_output=True, text=True, timeout=10,
+                ["docker", "inspect", "farol"], capture_output=True, text=True, timeout=10,
             )
             if inspect.returncode != 0:
                 log.error("Update: inspect failed: %s", inspect.stderr)
                 return
-            env_list = json.loads(inspect.stdout.strip())
+            info = json.loads(inspect.stdout)[0]
+            mounts = {m.get("Destination"): m for m in info.get("Mounts") or []}
+            data_dir = os.path.dirname(_DB_PATH)
+            if not any(data_dir == dest or data_dir.startswith(f"{dest}/") for dest in mounts):
+                log.error("Update: aborted. %s is not on a mounted volume, so recreating would lose data", data_dir)
+                return
+            if "/app-src" not in mounts:
+                log.error("Update: aborted. /app-src is not mounted")
+                return
+
             skip = ("PATH=", "HOSTNAME=", "HOME=", "PYTHONDONTWRITEBYTECODE=", "PYTHONUNBUFFERED=")
+            env_list = (info.get("Config") or {}).get("Env") or []
             env_lines = [e for e in env_list if not any(e.startswith(s) for s in skip)]
-            with open("/app-src/container.env", "w") as fh:
+            # Holds secrets: owner-only, and removed by the helper once used
+            fd = os.open(env_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                os.fchmod(fh.fileno(), 0o600)
                 fh.write("\n".join(env_lines) + "\n")
             log.info("Update: saved %d env vars", len(env_lines))
 
@@ -4075,35 +4291,23 @@ def api_update():
                 return
             log.info("Update: build complete")
 
-            restart_script = (
-                "sleep 2 && "
-                "docker stop farol; "
-                "docker rm farol; "
-                "docker run -d"
-                " --name farol"
-                " --restart unless-stopped"
-                " -p 9099:9099"
-                " -v /var/run/docker.sock:/var/run/docker.sock"
-                " -v /usr/bin/docker:/usr/bin/docker:ro"
-                " -v /mnt/user/appdata/farol:/app-src"
-                " --env-file /app-src/container.env"
-                " farol:latest"
-            )
+            helper = ["docker", "run", "-d", "--rm", "--name", "farol-updater"]
+            for dest in ("/var/run/docker.sock", "/usr/bin/docker", "/app-src"):
+                if dest in mounts:
+                    helper += ["-v", f"{mounts[dest]['Source']}:{dest}"]
             r = subprocess.run(
-                [
-                    "docker", "run", "-d", "--rm",
-                    "--name", "farol-updater",
-                    "-v", "/var/run/docker.sock:/var/run/docker.sock",
-                    "-v", "/usr/bin/docker:/usr/bin/docker:ro",
-                    "-v", "/mnt/user/appdata/farol:/app-src",
-                    "farol:latest",
-                    "sh", "-c", restart_script,
-                ],
+                helper + ["farol:latest", "sh", "-c", _restart_script(_docker_run_args(info), env_file)],
                 capture_output=True, text=True, timeout=30,
             )
-            log.info("Update: helper launched (rc=%d)", r.returncode)
+            handed_off = r.returncode == 0
+            log.info("Update: helper launched (rc=%d) %s", r.returncode, r.stderr.strip())
         except Exception as exc:
             log.error("Update: %s", exc)
+        finally:
+            if not handed_off:
+                with contextlib.suppress(OSError):
+                    os.remove(env_file)
+            _update_lock.release()
 
     threading.Thread(target=_do_update, daemon=True).start()
     return jsonify({"status": "updating", "message": "Rebuilding... service restarts in ~60s."})
@@ -4125,27 +4329,71 @@ def api_alerts_enabled():
 
 @app.route("/config")
 def config_page():
-    fields = []
-    for key, meta in _CONFIG_FIELDS.items():
-        fields.append({
-            "key": key,
-            "label": meta["label"],
-            "value": _runtime_config.get(key, meta["default"]),
-            "secret": meta.get("secret", False),
-        })
-    return render_template("config.html", fields=fields)
+    return render_template("config.html")
+
+
+_config_lock = threading.RLock()
+_SECRET_MASK = "••••••"
+_INT_FIELDS = {
+    "smtp_port", "alert_cooldown", "mqtt_probe_port", "aruba_central_poll_interval", "poll_interval",
+    "ha_poll_interval", "meraki_poll_interval", "ping_count", "ping_timeout", "ping_confirms",
+    "port_interval", "port_confirms", "service_confirms", "snmp_bridge_scan_interval",
+}
+_URL_FIELDS = {"ha_url", "peer_url", "aruba_central_api_url"}
+
+
+def _clean_config(data: dict) -> tuple[dict, list]:
+    """Return (settings safe to store, names of rejected ones)."""
+    clean, bad = {}, []
+    for key, value in data.items():
+        if key not in _CONFIG_FIELDS:
+            continue
+        if value == _SECRET_MASK and _CONFIG_FIELDS[key].get("secret"):
+            continue  # a masked value echoed back must not overwrite the real one
+        ok = isinstance(value, (str, int, float, bool))
+        if ok and value != "":
+            try:
+                if key in _INT_FIELDS:
+                    int(value)
+                elif key == "port_timeout":
+                    float(value)
+                elif key in _URL_FIELDS:
+                    ok = security.is_http_url(value)
+                elif key == "scan_ports":
+                    ok = security.is_port_spec(value)
+                elif key == "mqtt_probe_host":
+                    ok = security.is_host(value)
+                elif key == "meraki_network_id":
+                    ok = re.fullmatch(r"[A-Za-z0-9_-]+", str(value)) is not None
+                elif key == "snmp_switches":
+                    rows = json.loads(value)
+                    ok = isinstance(rows, list) and all(
+                        isinstance(r, dict)
+                        and (not r.get("ip") or security.is_host(r["ip"]))
+                        and (not r.get("port") or security.is_port_number(int(r["port"])))
+                        for r in rows)
+            except (ValueError, TypeError):
+                ok = False
+        if ok:
+            clean[key] = value
+        else:
+            bad.append(key)
+    return clean, bad
 
 
 @app.route("/api/config", methods=["GET", "POST"])
 def api_config():
     global _runtime_config
     if request.method == "POST":
-        data = {k: v for k, v in request.json.items() if k in _CONFIG_FIELDS}
-        _runtime_config.update(data)
-        _save_config(_runtime_config)
-        _apply_config(_runtime_config)
+        data, bad = _clean_config(request.json or {})
+        if bad:
+            return jsonify({"ok": False, "error": "Invalid value for: " + ", ".join(bad)}), 400
+        with _config_lock:
+            _runtime_config.update(data)
+            _save_config(_runtime_config)
+            _apply_config(_runtime_config)
         _trigger_auto_sync()
-    safe = {k: ("••••••" if _CONFIG_FIELDS[k].get("secret") and v else v)
+    safe = {k: (_SECRET_MASK if _CONFIG_FIELDS[k].get("secret") and v else v)
             for k, v in _runtime_config.items() if k in _CONFIG_FIELDS}
     return jsonify(safe)
 
@@ -4269,8 +4517,9 @@ def device_page(ip):
 
 @app.route("/api/logs")
 def api_logs():
-    n = min(int(request.args.get("n", 500)), _LOG_BUFFER_MAX)
-    recs = _LOG_BUFFER[-n:]
+    n = max(1, min(request.args.get("n", 500, type=int), _LOG_BUFFER_MAX))
+    with _buf_handler.lock:   # the same lock emit() runs under
+        recs = list(_LOG_BUFFER)[-n:]
     return jsonify({"records": recs, "verbose": _buf_handler.level == logging.DEBUG})
 
 
@@ -4637,4 +4886,4 @@ if __name__ == "__main__":
 
     port = int(os.environ.get("PORT", "9099"))
     log.info("Starting Farol on port %d", port)
-    app.run(host="0.0.0.0", port=port)
+    serve(app, host="0.0.0.0", port=port, threads=8, ident=None)

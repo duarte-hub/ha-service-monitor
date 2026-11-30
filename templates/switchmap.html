@@ -262,7 +262,8 @@ function renderSection(type, groups) {
   </div>`;
 }
 
-function render(data) {
+function render(raw) {
+  const data = escDeep(raw);   // client names and port aliases are untrusted
   const aps     = data.filter(g => g.type === 'ap');
   const switches = data.filter(g => g.type === 'switch');
   const apCnt   = aps.reduce((s, g) => s + g.clients.length, 0);

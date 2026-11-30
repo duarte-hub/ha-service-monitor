@@ -259,7 +259,7 @@ function renderSubnets(subnets) {
 
     const rrHtml = (s.reserved_ranges || []).length
       ? `<div class="rr-list">${(s.reserved_ranges||[]).map(rr =>
-          `<div class="rr-item">⊘ ${rr.start}–${rr.end}${rr.comment ? ' (' + rr.comment + ')' : ''}</div>`
+          `<div class="rr-item">⊘ ${esc(rr.start)}–${esc(rr.end)}${rr.comment ? ' (' + esc(rr.comment) + ')' : ''}</div>`
         ).join('')}</div>`
       : '';
 
@@ -351,7 +351,7 @@ function typeBadge(type) {
     dhcp:           ['badge-dhcp',           'DHCP'],
   };
   const [cls, lbl] = map[type] || ['badge-unknown', type || 'Unknown'];
-  return `<span class="badge ${cls}">${lbl}</span>`;
+  return `<span class="badge ${cls}">${esc(lbl)}</span>`;
 }
 
 function statusCell(r) {
@@ -400,7 +400,7 @@ function renderTable() {
 
   tbody.innerHTML = _filtered.map(r => {
     const ipCell = r.ip
-      ? (r.ip ? `<a class="ip-link" href="/device/${r.ip}">${r.ip}</a>` : r.ip)
+      ? `<a class="ip-link" href="/device/${esc(r.ip)}">${esc(r.ip)}</a>`
       : '—';
     const hostname = r.hostname || r.name || '';
     const desc     = r.description && r.description !== hostname ? r.description : '';
@@ -410,7 +410,7 @@ function renderTable() {
     return `<tr>
       <td class="ip-cell">${ipCell}</td>
       <td class="host-cell">${hostHtml}</td>
-      <td class="mac-cell hide-sm">${r.mac || '—'}</td>
+      <td class="mac-cell hide-sm">${esc(r.mac || '—')}</td>
       <td class="vendor-cell hide-sm" title="${esc(r.vendor||'')}">${esc(r.vendor||'—')}</td>
       <td>${typeBadge(r.type)}</td>
       <td>${statusCell(r)}</td>
@@ -440,10 +440,6 @@ function exportCsv() {
   a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
   a.download = 'ipam-' + new Date().toISOString().slice(0,10) + '.csv';
   a.click();
-}
-
-function esc(s) {
-  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 // Mark initial sort column

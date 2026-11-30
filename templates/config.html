@@ -379,6 +379,11 @@
       <input type="text" id="peer_url" placeholder="http://192.168.0.X:9099">
       <div class="hint">Required for Secondary role and for Push / Pull sync.</div>
     </div>
+    <div class="field" style="max-width:520px;margin-bottom:0;margin-top:12px">
+      <label>Sync key</label>
+      <input type="password" id="sync_key" autocomplete="new-password" placeholder="Same long random value on both instances">
+      <div class="hint">Required for Push / Pull and auto-sync. Sync sends your saved secrets, so only use it on a trusted network.</div>
+    </div>
     <div id="peer-health-row" class="peer-status" style="max-width:520px"></div>
     <div class="field" style="max-width:520px;margin-bottom:0;margin-top:12px">
       <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
@@ -517,6 +522,7 @@
       set('snmp_bridge_scan_interval', d.snmp_bridge_scan_interval || '60');
 
       set('peer_url', d.peer_url || '');
+      if (d.sync_key) document.getElementById('sync_key').placeholder = '(saved — enter to replace)';
       const roleEl = document.getElementById('alert_role');
       if (roleEl) roleEl.value = d.alert_role || 'standalone';
       chk('auto_sync_peer', d.auto_sync_peer);
@@ -540,7 +546,7 @@
   async function post(payload) {
     try {
       const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'HTTP ' + r.status);
     } catch(e) {
       // Rethrow so callers don't go on to report "Saved"
       toast('Settings not saved — ' + e.message, 'err');
@@ -579,7 +585,7 @@
     const d = await r.json();
     if (!d.ok) { flash('connections-status', d.error, 'err'); return; }
     const sel = document.getElementById('meraki-network-select');
-    sel.innerHTML = d.networks.map(n => `<option value="${n.id}">${n.org ? n.org+' — ' : ''}${n.name} (${n.id})</option>`).join('');
+    sel.innerHTML = escDeep(d.networks).map(n => `<option value="${n.id}">${n.org ? n.org+' — ' : ''}${n.name} (${n.id})</option>`).join('');
     document.getElementById('meraki-network-picker').style.display = 'block';
     if (d.networks.length) document.getElementById('meraki_network_id').value = d.networks[0].id;
     flash('connections-status', d.networks.length + ' network(s) found', 'ok');
@@ -706,8 +712,6 @@
     markDirty('network');
   }
 
-  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
-
   async function saveScan() {
     await post({scan_ports: val('scan_ports'), poll_interval: val('poll_interval'), snmp_community: val('snmp_community'), snmp_switches: JSON.stringify(_snmpSwitches), snmp_bridge_scan_interval: val('snmp_bridge_scan_interval'),
                 ping_count: val('ping_count'), ping_timeout: val('ping_timeout'), ping_confirms: val('ping_confirms'),
@@ -747,8 +751,11 @@
     } catch (_) {}
   }
   async function saveSync() {
-    await post({peer_url: val('peer_url'), alert_role: document.getElementById('alert_role').value,
-                auto_sync_peer: document.getElementById('auto_sync_peer').checked});
+    const payload = {peer_url: val('peer_url').trim(), alert_role: document.getElementById('alert_role').value,
+                     auto_sync_peer: document.getElementById('auto_sync_peer').checked};
+    const key = val('sync_key').trim(); if (key) payload.sync_key = key;
+    await post(payload);
+    if (key) { set('sync_key', ''); document.getElementById('sync_key').placeholder = '(saved — enter to replace)'; }
     flash('sync-status', 'Saved', 'ok');
     updateRoleHint();
     setTimeout(loadSyncStatus, 500);

@@ -574,7 +574,8 @@
 
   function goDevice(ip) { window.location.href = '/device/' + ip; }
 
-  function _rowHtml(d, dim) {
+  function _rowHtml(raw, dim) {
+    const d = escDeep(raw);   // every cell below builds HTML from this copy
     const dimStyle = dim ? ' style="opacity:.3"' : '';
     const cls = dim ? '' : ' class="row-link"';
     const nav = dim ? '' : ` onclick="goDevice('${d.ip}')"`;
@@ -737,7 +738,14 @@
     const net = document.getElementById('scan-network').value.trim();
     btn.disabled = true; btn.textContent = 'Scanning…';
     document.getElementById('scan-info').textContent = 'Starting scan…';
-    await fetch('/api/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({network:net||null})});
+    const r = await fetch('/api/scan', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({network:net||null})});
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      toast(err.message || 'Scan could not start', 'err');
+      btn.disabled = false; btn.textContent = 'Scan Now';
+      document.getElementById('scan-info').textContent = '';
+      return;
+    }
     _pollScan();
   }
 

@@ -385,8 +385,6 @@
   let _editingName = false;
 
   // ── Helpers ───────────────────────────────────────────────────────────────
-  function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
   function _lastSeen(iso) {
     if (!iso) return '—';
     const diff = Math.floor((Date.now() - new Date(iso)) / 1000);
@@ -516,7 +514,7 @@
       const swIpEl = document.getElementById('d-sw-ip');
       const swLabel = sp.switch_name || sp.switch_ip;
       if (swIpEl) swIpEl.innerHTML =
-        `<a href="/device/${sp.switch_ip}" style="color:var(--primary)">${swLabel}</a>`;
+        `<a href="/device/${esc(sp.switch_ip)}" style="color:var(--primary)">${esc(swLabel)}</a>`;
       const errs  = (sp.in_err  || 0) + (sp.out_err  || 0);
       const discs = (sp.in_disc || 0) + (sp.out_disc || 0);
       const errBadge = errs  ? ` <span style="font-size:.68rem;background:rgba(229,57,53,.18);color:#ef9a9a;border-radius:3px;padding:1px 5px;font-weight:700">⚠ ${errs} errors</span>` : '';
@@ -571,12 +569,12 @@
         const lbl   = _PORT_LABEL[p] || '';
         const ban   = bans[String(p)];
         const cert  = certs[String(p)];
-        const title = ban ? ` title="${ban.replace(/"/g,'&quot;').replace(/</g,'&lt;')}"` : '';
+        const title = ban ? ` title="${esc(ban)}"` : '';
         let certBadge = '';
         if (cert && cert.days_left != null) {
           const days = cert.days_left;
           const bc   = days > 60 ? 'cert-ok' : days > 14 ? 'cert-warn' : 'cert-exp';
-          const tip  = `${cert.cn||''} · ${cert.issuer||''} · ${days>=0?days+'d left':'EXPIRED'}`.replace(/"/g,'&quot;');
+          const tip  = esc(`${cert.cn||''} · ${cert.issuer||''} · ${days>=0?days+'d left':'EXPIRED'}`);
           certBadge  = `<span class="cert-badge ${bc}" title="${tip}">${days>=0?days+'d':'!'}</span>`;
         }
         return `<span class="port-chip ${cls}"${title}>${p}${lbl?' · '+lbl:''}${certBadge}</span>`;
@@ -593,12 +591,12 @@
       let tags = '';
       if (f.snmp) {
         const info = f.snmp_info || {};
-        const tip = [info.sysName, info.sysDescr, info.sysLocation].filter(Boolean).join(' · ').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+        const tip = esc([info.sysName, info.sysDescr, info.sysLocation].filter(Boolean).join(' · '));
         tags += `<span class="ftag ftag-snmp" title="${tip}">SNMP</span>`;
       }
       if (f.onvif) tags += `<span class="ftag ftag-onvif">ONVIF</span>`;
       for (const p of (f.protocols || [])) {
-        tags += `<span class="ftag ${_PROTO_CLASS[p]||'ftag-other'}">${p}</span>`;
+        tags += `<span class="ftag ${_PROTO_CLASS[p]||'ftag-other'}">${esc(p)}</span>`;
       }
       for (const svc of (f.mdns || [])) {
         tags += `<span class="ftag ftag-mdns" title="mDNS">${esc(svc)}</span>`;

@@ -7,7 +7,15 @@ services:
     restart: unless-stopped
     ports:
       - "9099:9099"
+    security_opt:
+      - no-new-privileges:true
     environment:
+      # === LOGIN ===
+      FAROL_USERNAME: "${FAROL_USERNAME:-admin}"
+      FAROL_PASSWORD: "${FAROL_PASSWORD:-}"   # empty → generated, see README
+      SYNC_KEY: "${SYNC_KEY:-}"               # same on both instances
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"     # e.g. farol.example.com
+
       # === REQUIRED ===
       HA_URL: "http://192.168.0.20:8123"
       HA_TOKEN: "${HA_TOKEN}"

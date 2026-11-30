@@ -83,6 +83,17 @@
 <div id="toasts" role="status" aria-live="polite"></div>
 <script>
   // Shared feedback helpers — available to every page's own script.
+
+  // Names, hostnames and the like come from devices on the network: escape them
+  // before they go into innerHTML. escDeep escapes every string in a record.
+  const _ESC = {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'};
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => _ESC[c]); }
+  function escDeep(v) {
+    if (typeof v === 'string') return esc(v);
+    if (Array.isArray(v)) return v.map(escDeep);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, escDeep(x)]));
+    return v;
+  }
   function toast(msg, type) {
     const el = document.createElement('div');
     el.className = 'toast ' + (type || '');
