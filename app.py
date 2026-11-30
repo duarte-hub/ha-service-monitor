@@ -39,7 +39,7 @@ import security
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -3423,8 +3423,7 @@ def api_devices():
     with _devices_lock:
         devs = [dict(d) for d in sorted(_devices.values(),
                                         key=lambda d: ipaddress.IPv4Address(d["ip"]))]
-    with _mac_port_lock:
-        port_snap = dict(_mac_to_port)
+    port_snap = _port_map()
     result = []
     for dev in devs:
         d = dev
@@ -3447,8 +3446,7 @@ def api_device_get(ip):
     dev["history"] = _history_buckets(ip)
     mac = (dev.get("mac") or "").lower()
     if mac:
-        with _mac_port_lock:
-            port_info = _mac_to_port.get(mac)
+        port_info = _port_map().get(mac)
         if port_info:
             dev["switch_port"] = port_info
     return jsonify(dev)
@@ -4478,6 +4476,45 @@ def switchmap_page():
     return render_template("switchmap.html")
 
 
+def _port_map() -> dict:
+    """A copy of the MAC → switch port table, marking entries that sit behind an access point.
+
+    A switch learns every address beyond a port, so Wi-Fi clients of an AP look as if
+    they are plugged into the port that the AP is cabled to. Where exactly one known AP
+    (and no known switch) is on a port, the other addresses there are tagged `via_ap`.
+    Direct data from an AP itself is left alone.
+    """
+    with _mac_port_lock:
+        snap = dict(_mac_to_port)
+
+    units = {sw["ip"]: (sw.get("name") or sw["ip"], "ap" if sw.get("type") == "ap" else "switch")
+             for sw in SNMP_SWITCHES if sw.get("ip")}
+    meraki = {mac: info for mac, info in _meraki_net_macs.items() if info.get("type") in ("ap", "switch")}
+    with _devices_lock:
+        known = {}   # mac → (name, kind, ip) of every access point and switch we can identify
+        for ip, d in _devices.items():
+            mac = (d.get("mac") or "").lower()
+            if mac and ip in units:
+                known[mac] = (*units[ip], ip)
+    for mac, info in meraki.items():
+        known.setdefault(mac, (info.get("name") or info.get("ip") or mac, info["type"], info.get("ip") or ""))
+
+    on_port: dict = {}   # (switch_ip, port) → units seen there
+    for mac, unit in known.items():
+        entry = snap.get(mac)
+        if entry and not entry.get("is_wireless") and unit[2] != entry.get("switch_ip"):
+            on_port.setdefault((entry.get("switch_ip"), entry.get("if_name")), []).append((mac, unit))
+
+    for mac, entry in list(snap.items()):
+        found = on_port.get((entry.get("switch_ip"), entry.get("if_name")))
+        if entry.get("is_wireless") or not found or len(found) != 1:
+            continue
+        ap_mac, (name, kind, ip) = found[0]
+        if kind == "ap" and mac != ap_mac:
+            snap[mac] = {**entry, "via_ap": name, "via_ap_ip": ip}
+    return snap
+
+
 @app.route("/api/switchmap")
 def api_switchmap():
     return jsonify(_build_switchmap())
@@ -4487,8 +4524,7 @@ def _build_switchmap() -> list:
     """Access points and switches that currently have clients, with those clients."""
     with _devices_lock:
         devs = list(_devices.values())
-    with _mac_port_lock:
-        mac_snap = dict(_mac_to_port)
+    mac_snap = _port_map()
 
     mac_to_dev: dict = {}
     for d in devs:
@@ -4525,9 +4561,16 @@ def _build_switchmap() -> list:
             continue  # AP/switch's own interface MAC (BSSID, management NIC, etc.)
         sw_ip   = port_info.get("switch_ip", "")
         sw_name = port_info.get("switch_name") or sw_ip
-        is_wl   = bool(port_info.get("is_wireless"))
+        via_ap  = port_info.get("via_ap")
+        # Behind an AP: list under the AP, with no port actions, because bouncing or
+        # disabling that switch port would cut off the AP and everything behind it
+        is_wl   = bool(port_info.get("is_wireless") or via_ap)
         gtype   = "ap" if is_wl else "switch"
-        grp     = _get_or_create(f"snmp:{sw_ip}", sw_name, gtype, sw_ip)
+        if via_ap:
+            ap_ip = port_info.get("via_ap_ip") or ""
+            grp = _get_or_create(f"snmp:{ap_ip}" if ap_ip else f"via:{via_ap}", via_ap, "ap", ap_ip)
+        else:
+            grp = _get_or_create(f"snmp:{sw_ip}", sw_name, gtype, sw_ip)
         dev     = mac_to_dev.get(mac)
         grp["clients"].append({
             "mac":            mac,
@@ -4535,8 +4578,8 @@ def _build_switchmap() -> list:
             "name":           dev.get("name") or dev.get("hostname") or ""   if dev else "",
             "vendor":         dev.get("vendor") or ""                         if dev else "",
             "status":         dev.get("status") or ""                         if dev else "",
-            "port":           port_info.get("if_name") or "",
-            "port_alias":     port_info.get("if_alias") or "",
+            "port":           f"via {sw_name} {port_info.get('if_name') or ''}" if via_ap else port_info.get("if_name") or "",
+            "port_alias":     "" if via_ap else port_info.get("if_alias") or "",
             "is_wireless":    is_wl,
             "port_mac_count": port_info.get("port_mac_count", 1),
             "rssi":           port_info.get("rssi_est"),

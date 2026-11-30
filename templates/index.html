@@ -585,8 +585,15 @@
       return `<span class="sw-port-chip" title="${tip}" style="background:rgba(102,187,106,.12);border-color:rgba(102,187,106,.3);color:#81c784">&#x25cb; ${d.meraki_connection}${ssid}</span>`;
     }
 
+    // Behind an access point: the switch only sees the port the AP is cabled to.
+    // Aruba Central's own Wi-Fi data, when present, is more specific.
+    if (sp && sp.via_ap && !(d.aruba_connection && !d.aruba_wired)) {
+      const tip = `Behind ${sp.via_ap}, which is on ${sp.switch_name || sp.switch_ip} port ${sp.if_name}. Worked out from the switch's address table.`;
+      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(171,71,188,.12);border-color:rgba(171,71,188,.3);color:#ce93d8">&#x25cb; via ${sp.via_ap}</span>`;
+    }
+
     // Priority 3: SNMP wired switch port
-    if (sp) {
+    if (sp && !sp.via_ap) {
       const errs  = (sp.in_err  || 0) + (sp.out_err  || 0);
       const discs = (sp.in_disc || 0) + (sp.out_disc || 0);
       const cls   = errs ? 'has-err' : discs ? 'has-disc' : '';

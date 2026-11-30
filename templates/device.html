@@ -521,6 +521,7 @@
       const discBadge= discs ? ` <span style="font-size:.68rem;background:rgba(255,152,0,.15);color:#ffb74d;border-radius:3px;padding:1px 5px">▲ ${discs} discards</span>` : '';
       const portEl = document.getElementById('d-sw-port');
       if (portEl) portEl.innerHTML =
+        (sp.via_ap ? `<span style="color:var(--muted)">Behind ${esc(sp.via_ap)}, on port </span>` : '') +
         `<span style="font-family:monospace">${esc(sp.if_name)}</span>${sp.if_alias ? ` <span style="color:var(--muted);font-size:.8em">${esc(sp.if_alias)}</span>` : ''}${errBadge}${discBadge}`;
     } else {
       if (swRow) swRow.style.display = 'none';
