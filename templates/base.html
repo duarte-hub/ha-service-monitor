@@ -8,8 +8,11 @@
     /* ── Theme tokens (shared by every page) ─────────────────────────────── */
     :root {
       --bg:#111827; --card-bg:#1c1c1e; --border:rgba(225,225,225,.10); --border2:rgba(225,225,225,.05);
-      --text:#e1e1e1; --muted:#9b9b9b; --muted2:#6b7280; --dim:#4b5563;
+      --text:#e1e1e1; --muted:#a8a8a8; --muted2:#8b919b; --dim:#6b7280;
       --primary:#03a9f4; --pdim:rgba(3,169,244,.13);
+      --on-primary:#0b1220;   /* text on blue fills: white fails contrast */
+      /* Type scale: nothing smaller than 12px */
+      --fs-xs:.75rem; --fs-sm:.8125rem; --fs-md:.875rem; --fs-lg:1.25rem;
       --green:#4caf50; --red:#e53935; --yellow:#ff9800; --orange:#ff7043;
       --purple:#bb86fc; --teal:#26a69a; --slate:#607d8b;
       /* Aliases — older page CSS uses these names */
@@ -23,15 +26,16 @@
     body.fill { height:100vh; display:flex; flex-direction:column; overflow:hidden; }
 
     /* ── Topbar ──────────────────────────────────────────────────────────── */
-    .topbar { background:var(--primary); color:#fff; padding:0 24px; height:52px; display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:50; box-shadow:0 2px 12px rgba(0,0,0,.5); flex-shrink:0; }
+    .topbar { background:var(--card-bg); color:var(--text); border-bottom:1px solid var(--border); padding:0 24px; height:52px; display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:50; flex-shrink:0; }
     .topbar-left { display:flex; align-items:center; gap:10px; font-size:1rem; font-weight:700; min-width:0; white-space:nowrap; }
-    .topbar-brand { display:flex; align-items:center; gap:10px; color:#fff; text-decoration:none; }
-    .topbar-nav { display:flex; align-items:center; gap:2px; margin-left:auto; font-size:.82rem; overflow-x:auto; }
-    .topbar-nav a { color:rgba(255,255,255,.85); text-decoration:none; font-weight:500; padding:5px 9px; border-radius:6px; white-space:nowrap; }
-    .topbar-nav a:hover { color:#fff; background:rgba(255,255,255,.12); }
-    .topbar-nav a.active { color:#fff; background:rgba(255,255,255,.22); font-weight:600; }
-    .topbar-right { display:flex; align-items:center; gap:14px; font-size:.82rem; flex-shrink:0; }
-    .live-dot { width:6px; height:6px; background:rgba(255,255,255,.8); border-radius:50%; animation:pulse 2s infinite; }
+    .topbar-brand { display:flex; align-items:center; gap:10px; color:var(--text); text-decoration:none; }
+    .topbar-brand svg { color:var(--primary); }
+    .topbar-nav { display:flex; align-items:center; gap:2px; margin-left:auto; font-size:var(--fs-sm); overflow-x:auto; }
+    .topbar-nav a { color:var(--muted); text-decoration:none; font-weight:500; padding:6px 10px; border-radius:6px; white-space:nowrap; }
+    .topbar-nav a:hover { color:var(--text); background:var(--surface2); }
+    .topbar-nav a.active { color:var(--primary); background:var(--pdim); font-weight:600; }
+    .topbar-right { display:flex; align-items:center; gap:14px; font-size:var(--fs-sm); flex-shrink:0; }
+    .live-dot { width:6px; height:6px; background:var(--green); border-radius:50%; animation:pulse 2s infinite; }
     @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.35;transform:scale(.7)} }
     .live-dot.stale { background:#ffcc80; animation:none; box-shadow:0 0 0 3px rgba(255,204,128,.3); }
 

@@ -13,6 +13,7 @@ services:
       # === SECURITY ===
       SYNC_KEY: "${SYNC_KEY:-}"               # same on both instances
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"     # e.g. farol.example.com
+      FRAME_ANCESTORS: "${FRAME_ANCESTORS:-}" # extra HA addresses allowed to embed Farol
 
       # === REQUIRED ===
       HA_URL: "http://192.168.0.20:8123"

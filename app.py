@@ -16,6 +16,8 @@ import ipaddress
 import threading
 import collections
 import contextlib
+import hashlib
+import hmac
 import shlex
 from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
@@ -37,7 +39,7 @@ import security
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "1.1.0"
+VERSION = "2.0.0"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -109,7 +111,7 @@ def _set_verbose(enabled: bool) -> None:
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 SYNC_KEY: str = os.environ.get("SYNC_KEY", "")   # shared secret for instance-to-instance sync
-security.init_app(app, lambda: SYNC_KEY)
+security.init_app(app, lambda: SYNC_KEY, lambda: HA_URL)
 
 # Shared state
 monitor_state = {
@@ -4119,6 +4121,79 @@ def api_sync_status():
     })
 
 
+def _sync_fingerprint() -> dict:
+    """Keyed hashes of everything sync carries, so two instances can compare without sending values.
+
+    Only devices someone has set up are included: each instance discovers its own
+    unnamed, unmonitored hosts, and those shouldn't count as a difference.
+    """
+    def _digest(value) -> str:
+        blob = json.dumps(value, sort_keys=True, separators=(",", ":"))
+        return hmac.new(SYNC_KEY.encode(), blob.encode(), hashlib.sha256).hexdigest()
+
+    def _normal(key: str, value) -> str:
+        if key == "snmp_switches":
+            with contextlib.suppress(ValueError, TypeError):
+                return json.dumps(json.loads(value or "[]"), sort_keys=True)
+        text = str(value)
+        return text.lower() if text.lower() in ("true", "false") else text
+
+    bundle = _build_sync_bundle()
+    devices = {}
+    for d in bundle["devices"]:
+        mode = d.get("alert_mode") or "default"
+        monitored = bool(d.get("monitored"))
+        if monitored or d.get("name") or mode != "default":
+            devices[d["ip"]] = _digest([d.get("name") or "", monitored, mode,
+                                        sorted(d.get("ports") or []) if monitored else []])
+    return {
+        "config": {k: _digest(_normal(k, v)) for k, v in bundle["config"].items()},
+        "snmp_devices": _digest(sorted(bundle["snmp_devices"], key=lambda d: str(d.get("id")))),
+        "devices": devices,
+    }
+
+
+@app.route("/api/sync/fingerprint")
+def api_sync_fingerprint():
+    return jsonify(_sync_fingerprint())
+
+
+def _compare_fingerprints(mine: dict, theirs: dict) -> dict:
+    def _differing(a: dict, b: dict) -> list:
+        return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+
+    settings = [_CONFIG_FIELDS.get(k, {}).get("label", k)
+                for k in _differing(mine["config"], theirs.get("config") or {})]
+    if mine["snmp_devices"] != theirs.get("snmp_devices"):
+        settings.append("SNMP devices")
+    devices = _differing(mine["devices"], theirs.get("devices") or {})
+    return {"state": "different" if settings or devices else "in_sync",
+            "settings": settings, "devices": devices}
+
+
+@app.route("/api/sync/compare")
+def api_sync_compare():
+    """Is this instance's synced configuration the same as the peer's, right now?"""
+    result = {"state": "unconfigured", "message": "", "settings": [], "devices": [],
+              "checked": datetime.now(timezone.utc).isoformat()}
+    if not PEER_URL:
+        result["message"] = "No peer URL set"
+    elif not SYNC_KEY:
+        result["message"] = "Set a sync key to compare with the peer"
+    else:
+        try:
+            theirs = _peer_request("GET", "/api/sync/fingerprint").json()
+            result.update(_compare_fingerprints(_sync_fingerprint(), theirs))
+        except requests.RequestException:
+            result.update(state="error", message="Can't reach the peer")
+        except Exception as e:
+            message = str(e)
+            if "404" in message:
+                message = "The peer is running an older version. Update it to compare."
+            result.update(state="error", message=message)
+    return jsonify(result)
+
+
 @app.route("/api/sync/export")
 def api_sync_export():
     return jsonify(_build_sync_bundle())
@@ -4405,6 +4480,11 @@ def switchmap_page():
 
 @app.route("/api/switchmap")
 def api_switchmap():
+    return jsonify(_build_switchmap())
+
+
+def _build_switchmap() -> list:
+    """Access points and switches that currently have clients, with those clients."""
     with _devices_lock:
         devs = list(_devices.values())
     with _mac_port_lock:
@@ -4499,7 +4579,57 @@ def api_switchmap():
     for grp in groups.values():
         grp["clients"].sort(key=lambda c: (c["port"], c["ip"]))
 
-    result = sorted(groups.values(), key=lambda g: (g["type"] != "switch", g["name"].lower()))
+    return sorted(groups.values(), key=lambda g: (g["type"] != "switch", g["name"].lower()))
+
+
+@app.route("/api/infrastructure")
+def api_infrastructure():
+    """Every known access point and switch, including ones with no clients right now.
+
+    Sources: the client map, configured SNMP switches/APs and Meraki hardware.
+    The same unit seen by two sources is merged by IP, otherwise by name.
+    """
+    with _devices_lock:
+        devs = {ip: dict(d) for ip, d in _devices.items()}
+    units: list = []
+
+    def _unit(name: str, kind: str, ip: str) -> dict:
+        for u in units:
+            if u["type"] == kind and ((ip and u["ip"] == ip) or u["name"].lower() == name.lower()):
+                u["ip"] = u["ip"] or ip
+                return u
+        units.append({"type": kind, "name": name, "ip": ip, "client_ips": set(), "client_count": 0})
+        return units[-1]
+
+    # Configured and Meraki units first, so their addresses are known before merging
+    for sw in SNMP_SWITCHES:
+        ip = sw.get("ip") or ""
+        if ip:
+            _unit(sw.get("name") or ip, "ap" if sw.get("type") == "ap" else "switch", ip)
+    for info in _meraki_net_macs.values():
+        if info.get("type") in ("ap", "switch") and (info.get("name") or info.get("ip")):
+            _unit(info.get("name") or info["ip"], info["type"], info.get("ip") or "")
+
+    for group in _build_switchmap():
+        unit = _unit(group["name"], group["type"], group["ip"])
+        unit["client_count"] += len(group["clients"])
+        unit["client_ips"].update(c["ip"] for c in group["clients"] if c["ip"])
+
+    # Wired Meraki/Aruba clients that the SNMP bridge tables didn't place
+    switches = {u["name"].lower(): u for u in units if u["type"] == "switch"}
+    for ip, d in devs.items():
+        for source in ("meraki", "aruba"):
+            unit = switches.get((d.get(f"{source}_connection") or "").lower())
+            if unit and d.get(f"{source}_wired") and ip not in unit["client_ips"]:
+                unit["client_ips"].add(ip)
+                unit["client_count"] += 1
+
+    result = []
+    for u in sorted(units, key=lambda u: (u["type"], u["name"].lower())):
+        own = devs.get(u["ip"]) or {}
+        result.append({**u, "id": f"{u['type']}:{u['name'].lower()}",
+                       "status": own.get("status", "") if own.get("monitored") else "",
+                       "client_ips": sorted(u["client_ips"])})
     return jsonify(result)
 
 

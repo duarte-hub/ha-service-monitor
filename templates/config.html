@@ -7,18 +7,12 @@
 
     /* Tab bar */
     .tabbar { background:var(--card-bg); border-bottom:1px solid var(--border); display:flex; gap:2px; padding:0 20px; flex-shrink:0; overflow-x:auto; }
-    .tab { padding:0 20px; height:44px; display:flex; align-items:center; gap:8px; font-size:.82rem; font-weight:600; cursor:pointer; border-bottom:3px solid transparent; color:var(--muted); white-space:nowrap; transition:color .15s, border-color .15s; user-select:none; }
+    .tab { padding:0 20px; height:44px; display:flex; align-items:center; gap:8px; font-size:var(--fs-sm); font-weight:600; cursor:pointer; border-bottom:3px solid transparent; color:var(--muted); white-space:nowrap; transition:color .15s, border-color .15s; user-select:none; }
     .tab:hover { color:var(--text); }
-    .tab .dot { width:8px; height:8px; border-radius:50%; background:currentColor; opacity:.5; transition:opacity .15s; }
-    .tab.active .dot { opacity:1; }
+    .tab.active { color:var(--primary); border-color:var(--primary); }
+    .tabbar { justify-content:safe center; }
 
-    .tab[data-tab="connections"].active  { color:var(--blue);   border-color:var(--blue);   }
-    .tab[data-tab="notifications"].active{ color:var(--green);  border-color:var(--green);  }
-    .tab[data-tab="network"].active      { color:var(--orange); border-color:var(--orange); }
-    .tab[data-tab="sync"].active         { color:var(--purple); border-color:var(--purple); }
-    .tab[data-tab="services"].active     { color:#90a4ae;       border-color:#90a4ae;       }
-
-    .tab.dirty::after { content:'unsaved'; font-size:.6rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--yellow); background:rgba(255,152,0,.14); border-radius:8px; padding:1px 6px; }
+    .tab.dirty::after { content:'unsaved'; font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--yellow); background:rgba(255,152,0,.14); border-radius:8px; padding:1px 6px; }
 
     @media (max-width:720px) {
       .tabbar { padding:0 8px; }
@@ -29,43 +23,40 @@
     }
 
     /* Panes */
-    .pane { display:none; padding:28px 32px; max-width:860px; }
+    .pane { display:none; padding:24px 24px 0; width:100%; max-width:900px; margin:0 auto; }
     .pane.active { display:block; }
 
-    /* Section headings inside a pane */
-    .pane-title { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.09em; margin-bottom:18px; }
-    .tab[data-tab="connections"]  ~ .panes .pane#connections  .pane-title { color:var(--blue);   }
-    .pane#connections  .pane-title { color:var(--blue);   }
-    .pane#notifications .pane-title { color:var(--green);  }
-    .pane#network       .pane-title { color:var(--orange); }
-    .pane#sync          .pane-title { color:var(--purple); }
-    .pane#services      .pane-title { color:#90a4ae; }
+    .sync-state { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border:1px solid var(--border); border-left:4px solid var(--dim); border-radius:8px; }
+    .sync-state strong { font-size:var(--fs-md); }
+    .sync-state.in_sync   { border-left-color:var(--green); }
+    .sync-state.different { border-left-color:var(--yellow); }
+    .sync-state.error     { border-left-color:var(--red); }
 
     /* Sub-sections */
-    .sub { margin-bottom:24px; padding-bottom:24px; border-bottom:1px solid var(--border); }
-    .sub:last-of-type { border-bottom:none; margin-bottom:0; padding-bottom:0; }
-    .sub-label { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.09em; color:var(--muted); margin-bottom:12px; }
+    .sub { margin-bottom:14px; padding:18px 20px 20px; background:var(--card-bg); border:1px solid var(--border); border-radius:12px; }
+    .sub-label { font-size:var(--fs-xs); font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin-bottom:14px; }
 
     /* Fields */
     .field { margin-bottom:14px; }
     .field:last-child { margin-bottom:0; }
-    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
-    .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; }
-    label { display:block; font-size:.74rem; color:var(--muted); margin-bottom:4px; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+    .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:14px; align-items:start; }
+    .grid3 > .field { margin:0 !important; }
+    label { display:block; font-size:var(--fs-sm); color:var(--muted); margin-bottom:4px; }
     input[type="text"],input[type="password"],input[type="number"] {
       width:100%; background:rgba(255,255,255,.05); border:1px solid var(--border);
-      border-radius:7px; color:var(--text); font-size:.85rem; padding:8px 12px; outline:none; transition:border-color .15s;
+      border-radius:7px; color:var(--text); font-size:var(--fs-md); padding:8px 12px; outline:none; transition:border-color .15s;
     }
     input:focus { border-color:var(--blue); }
-    select { width:100%; background:rgba(255,255,255,.06); border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:.85rem; padding:8px 12px; outline:none; }
-    .hint { font-size:.71rem; color:var(--muted); margin-top:5px; }
-    .show-pass { font-size:.71rem; color:var(--blue); cursor:pointer; margin-top:4px; display:inline-block; }
+    select { width:100%; background:#23262f; border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:var(--fs-md); padding:8px 12px; outline:none; }
+    .hint { font-size:var(--fs-xs); color:var(--muted); margin-top:5px; line-height:1.45; }
+    .show-pass { font-size:var(--fs-xs); color:var(--blue); cursor:pointer; margin-top:4px; display:inline-block; }
 
     /* Toggle */
     .toggle-row { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:14px; }
     .toggle-row:last-child { margin-bottom:0; }
-    .toggle-desc strong { display:block; font-size:.85rem; font-weight:500; }
-    .toggle-desc span   { font-size:.74rem; color:var(--muted); }
+    .toggle-desc strong { display:block; font-size:var(--fs-md); font-weight:500; }
+    .toggle-desc span   { font-size:var(--fs-xs); color:var(--muted); }
     .switch { position:relative; width:40px; height:22px; flex-shrink:0; }
     .switch input { opacity:0; width:0; height:0; }
     .slider { position:absolute; cursor:pointer; inset:0; background:rgba(255,255,255,.15); border-radius:22px; transition:.2s; }
@@ -74,27 +65,30 @@
     input:checked + .slider:before { transform:translateX(18px); }
 
     /* Buttons */
-    .btn-row { margin-top:20px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-    .btn { padding:8px 18px; border-radius:8px; font-size:.83rem; font-weight:600; cursor:pointer; border:none; transition:opacity .15s; white-space:nowrap; }
+    /* Save stays in view while a long pane scrolls */
+    .btn-row { position:sticky; bottom:0; z-index:10; margin-top:6px; padding:12px 0 16px; background:var(--bg); border-top:1px solid var(--border); display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .save-note { margin-left:auto; font-size:var(--fs-xs); color:var(--muted); }
+    .empty-note { font-size:var(--fs-sm); color:var(--muted); padding:14px; text-align:center; border:1px dashed var(--border); border-radius:8px; }
+    .btn { padding:8px 18px; border-radius:8px; font-size:var(--fs-sm); font-weight:600; cursor:pointer; border:none; transition:opacity .15s; white-space:nowrap; }
     .btn:hover { opacity:.85; }
-    .btn-primary   { background:var(--blue); color:#fff; }
+    .btn-primary   { background:var(--blue); color:var(--on-primary); }
     .btn-secondary { background:rgba(255,255,255,.07); color:var(--text); border:1px solid var(--border); }
-    .btn-sm { padding:6px 12px; font-size:.78rem; }
-    .status-msg { font-size:.82rem; }
+    .btn-sm { padding:6px 12px; font-size:var(--fs-sm); }
+    .status-msg { font-size:var(--fs-sm); }
     .status-msg.ok  { color:var(--green); }
     .status-msg.err { color:var(--red); }
 
-    .peer-status { font-size:.78rem; margin-top:8px; padding:7px 12px; border-radius:7px; background:rgba(255,255,255,.04); border:1px solid var(--border); display:none; }
+    .peer-status { font-size:var(--fs-sm); margin-top:8px; padding:7px 12px; border-radius:7px; background:rgba(255,255,255,.04); border:1px solid var(--border); display:none; }
   </style>
 {% endblock %}
 {% block content %}
 
 <div class="tabbar">
-  <div class="tab active" data-tab="connections"  onclick="showTab('connections')"><span class="dot"></span>Connections</div>
-  <div class="tab"        data-tab="notifications" onclick="showTab('notifications')"><span class="dot"></span>Notifications</div>
-  <div class="tab"        data-tab="network"       onclick="showTab('network')"><span class="dot"></span>Network</div>
-  <div class="tab"        data-tab="sync"          onclick="showTab('sync')"><span class="dot"></span>Sync</div>
-  <div class="tab"        data-tab="services"      onclick="showTab('services')"><span class="dot"></span>Services</div>
+  <div class="tab active" data-tab="connections"  onclick="showTab('connections')">Connections</div>
+  <div class="tab"        data-tab="notifications" onclick="showTab('notifications')">Notifications</div>
+  <div class="tab"        data-tab="network"       onclick="showTab('network')">Network</div>
+  <div class="tab"        data-tab="sync"          onclick="showTab('sync')">Sync</div>
+  <div class="tab"        data-tab="services"      onclick="showTab('services')">Services</div>
 </div>
 
 <!-- ── Connections ─────────────────────────────────────────────────────────── -->
@@ -168,6 +162,7 @@
     <button class="btn btn-secondary" onclick="pollMerakiNow()">Poll Meraki</button>
     <button class="btn btn-secondary" onclick="pollArubaNow()">Poll Aruba</button>
     <span class="status-msg" id="connections-status"></span>
+    <span class="save-note">Changes apply when you press Save.</span>
   </div>
 </div>
 
@@ -263,6 +258,7 @@
     <button class="btn btn-secondary" onclick="testPush()">Test push</button>
     <button class="btn btn-secondary" onclick="testEmail()">Test email</button>
     <span class="status-msg" id="notif-status"></span>
+    <span class="save-note">Switches save immediately. Other fields need Save.</span>
   </div>
 </div>
 
@@ -270,7 +266,7 @@
 <div class="pane" id="network">
   <div class="sub">
     <div class="sub-label">Device Polling</div>
-    <div class="grid3" style="max-width:620px">
+    <div class="grid3">
       <div class="field" style="margin:0">
         <label>Ping interval (seconds)</label>
         <input type="number" id="poll_interval" min="5" placeholder="30">
@@ -286,8 +282,6 @@
         <input type="number" id="ping_timeout" min="1" max="10" placeholder="2">
         <div class="hint">Wait per packet (-W N).</div>
       </div>
-    </div>
-    <div class="grid2" style="max-width:414px;margin-top:14px">
       <div class="field" style="margin:0">
         <label>Offline confirms before alert</label>
         <input type="number" id="ping_confirms" min="1" max="10" placeholder="1">
@@ -298,8 +292,6 @@
         <input type="number" id="port_timeout" min="1" max="30" placeholder="3">
         <div class="hint">TCP connect timeout per port probe.</div>
       </div>
-    </div>
-    <div class="grid3" style="max-width:620px;margin-top:14px">
       <div class="field" style="margin:0">
         <label>Port check interval (s)</label>
         <input type="number" id="port_interval" min="5" placeholder="30">
@@ -331,7 +323,9 @@
   <div class="sub">
     <div class="sub-label">SNMP Bridge Sources</div>
     <div class="hint" style="margin-bottom:10px">Managed switches and APs to scan via Bridge MIB. Each device's name appears in the connection column of the device table.</div>
-    <table id="snmp-sw-table" style="width:100%;border-collapse:collapse;font-size:.85rem">
+    <div class="empty-note" id="snmp-empty">No switches added yet. Add one to show which port or access point each device is on.</div>
+    <div class="table-scroll">
+    <table id="snmp-sw-table" style="width:100%;border-collapse:collapse;font-size:var(--fs-md);display:none">
       <thead>
         <tr style="color:var(--muted);text-align:left">
           <th style="padding:4px 8px">Name</th>
@@ -344,7 +338,8 @@
       </thead>
       <tbody id="snmp-sw-body"></tbody>
     </table>
-    <button class="btn btn-secondary" style="margin-top:8px;font-size:.8rem" onclick="addSwitch()">+ Add device</button>
+    </div>
+    <button class="btn btn-secondary" style="margin-top:10px" onclick="addSwitch()">+ Add device</button>
     <div class="field" style="max-width:180px;margin-top:14px;margin-bottom:0">
       <label>Scan interval (minutes)</label>
       <input type="number" id="snmp_bridge_scan_interval" min="1" placeholder="60">
@@ -355,11 +350,20 @@
     <button class="btn btn-primary" onclick="saveScan()">Save</button>
     <button class="btn btn-secondary" onclick="rescanBridges()">Rescan Now</button>
     <span class="status-msg" id="scan-status"></span>
+    <span class="save-note">Changes apply when you press Save.</span>
   </div>
 </div>
 
 <!-- ── Sync ───────────────────────────────────────────────────────────────── -->
 <div class="pane" id="sync">
+  <div class="sub">
+    <div class="sub-label">Sync Status</div>
+    <div class="sync-state" id="sync-state" role="status">
+      <strong id="sync-state-title">Checking…</strong>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="checkSync()">Check now</button>
+    </div>
+    <div class="hint" id="sync-state-detail"></div>
+  </div>
   <div class="sub">
     <div class="sub-label">Alert Role</div>
     <div class="field" style="max-width:520px;margin-bottom:0">
@@ -398,6 +402,7 @@
     <button class="btn btn-secondary" onclick="syncPush()">Push to peer &rarr;</button>
     <button class="btn btn-secondary" onclick="syncPull()">&larr; Pull from peer</button>
     <span class="status-msg" id="sync-status"></span>
+    <span class="save-note">The auto-sync switch saves all Sync fields immediately.</span>
   </div>
 </div>
 
@@ -441,6 +446,7 @@
   <div class="btn-row">
     <button class="btn btn-primary" onclick="saveServices()">Save</button>
     <span class="status-msg" id="services-status"></span>
+    <span class="save-note">Changes apply when you press Save.</span>
   </div>
 </div>
 
@@ -528,6 +534,7 @@
       chk('auto_sync_peer', d.auto_sync_peer);
       updateRoleHint();
       loadSyncStatus();
+      checkSync();
 
       set('zwave_update_entity',    d.zwave_update_entity    || 'update.z_wave_js_ui_update');
       set('zwave_integration',      d.zwave_integration      || 'zwave_js');
@@ -683,6 +690,8 @@
   function renderSwitches() {
     const tbody = document.getElementById('snmp-sw-body');
     if (!tbody) return;
+    document.getElementById('snmp-empty').style.display = _snmpSwitches.length ? 'none' : '';
+    document.getElementById('snmp-sw-table').style.display = _snmpSwitches.length ? '' : 'none';
     const _inp = (val, ph, cb) => `<input type="text" value="${esc(val)}" placeholder="${ph}" style="width:100%;font-size:.82rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:3px 6px;color:inherit" oninput="${cb}">`;
     tbody.innerHTML = _snmpSwitches.map((sw, i) => `
       <tr>
@@ -750,6 +759,30 @@
       el.style.display = 'block';
     } catch (_) {}
   }
+  async function checkSync() {
+    const box = document.getElementById('sync-state');
+    const title = document.getElementById('sync-state-title');
+    const detail = document.getElementById('sync-state-detail');
+    title.textContent = 'Checking…';
+    let d;
+    try { d = await (await fetch('/api/sync/compare')).json(); }
+    catch (e) { d = {state: 'error', message: 'Could not run the check'}; }
+    box.className = 'sync-state ' + d.state;
+    title.textContent = {in_sync: '✓ In sync with the peer', different: '⚠ Differs from the peer',
+                         error: '✗ Could not compare', unconfigured: 'Sync is not set up'}[d.state];
+    const when = d.checked ? `Checked ${new Date(d.checked).toLocaleTimeString()}.` : '';
+    if (d.state === 'different') {
+      const parts = [];
+      if (d.settings.length) parts.push(`Settings: ${d.settings.join(', ')}.`);
+      if (d.devices.length) parts.push(`Devices: ${d.devices.slice(0, 8).join(', ')}${d.devices.length > 8 ? ` and ${d.devices.length - 8} more` : ''}.`);
+      parts.push('Push sends this instance’s values to the peer; Pull copies the peer’s here. Neither one deletes devices.');
+      detail.textContent = `${parts.join(' ')} ${when}`;
+    } else {
+      detail.textContent = d.state === 'in_sync'
+        ? `Synced settings, SNMP devices and your device setup match. ${when}`
+        : `${d.message || ''}. ${when}`.replace('..', '.');
+    }
+  }
   async function saveSync() {
     const payload = {peer_url: val('peer_url').trim(), alert_role: document.getElementById('alert_role').value,
                      auto_sync_peer: document.getElementById('auto_sync_peer').checked};
@@ -759,6 +792,8 @@
     flash('sync-status', 'Saved', 'ok');
     updateRoleHint();
     setTimeout(loadSyncStatus, 500);
+    // Auto-sync pushes in the background, so give it a moment before comparing
+    setTimeout(checkSync, payload.auto_sync_peer ? 2500 : 300);
   }
   async function syncPush() {
     const peer = val('peer_url').trim();
@@ -766,7 +801,7 @@
     flash('sync-status', 'Pushing…', '');
     const r = await fetch('/api/sync/push', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({peer_url: peer})});
     const d = await r.json();
-    if (d.ok) { const i = d.imported||{}; flash('sync-status', `✓ Pushed — ${i.config||0} config, ${i.devices||0} devices`, 'ok'); }
+    if (d.ok) { const i = d.imported||{}; flash('sync-status', `✓ Pushed — ${i.config||0} config, ${i.devices||0} devices`, 'ok'); checkSync(); }
     else flash('sync-status', '✗ ' + d.error, 'err');
   }
   async function syncPull() {

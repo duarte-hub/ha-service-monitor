@@ -23,6 +23,7 @@ Open `http://<host>:9099` in your browser.
 
 - **No login:** anyone who can reach port `9099` can view and change everything, so only run Farol on a network you trust. Requests that other websites make through your browser are blocked.
 - **Hostnames:** IP addresses, single-word names and `.local`, `.lan`, `.home.arpa` and `.internal` names work. List any other hostname (such as a reverse proxy domain) in `ALLOWED_HOSTS`.
+- **Home Assistant iframe:** Farol can be embedded by the address in `HA_URL` and by `http://homeassistant.local:8123`. If you open Home Assistant at another address, add it to `FRAME_ANCESTORS` (for example `http://ha.lan:8123`). An HTTPS Home Assistant page can't embed Farol over plain HTTP.
 - **Sync:** set the same long random sync key on both instances (Settings → Sync, or `SYNC_KEY`).
 - **Network:** Farol serves plain HTTP, so keep it on a trusted network or put it behind a reverse proxy that adds HTTPS and a login. It can control switch ports and, if the Docker socket is mounted, the Docker host. Do not expose it to the internet.
 

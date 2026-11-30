@@ -13,7 +13,7 @@ from flask import Response, jsonify, request
 log = logging.getLogger("farol")
 
 SYNC_HEADER = "X-Farol-Sync-Key"
-_SYNC_PATHS = {"/api/sync/export", "/api/sync/import"}
+_SYNC_PATHS = {"/api/sync/export", "/api/sync/import", "/api/sync/fingerprint"}
 _PUBLIC_PATHS = {"/api/health"}          # Docker healthcheck and peer failover
 _LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -101,6 +101,21 @@ def clean_device_fields(data: dict) -> tuple[dict, list]:
     return clean, bad
 
 
+def origin_of(url) -> str:
+    """'scheme://host[:port]' for an http(s) URL, or '' if it isn't safe to put in a header."""
+    if not is_http_url(url):
+        return ""
+    parts = urlsplit(url.strip())
+    origin = f"{parts.scheme}://{parts.netloc.rsplit('@', 1)[-1]}".lower()
+    return origin if re.fullmatch(r"https?://[a-z0-9_.\-\[\]:]+", origin) else ""
+
+
+def frame_policy(urls) -> str:
+    """CSP naming who may show Farol in a frame: itself plus the given addresses."""
+    origins = dict.fromkeys(filter(None, map(origin_of, urls)))
+    return " ".join(["frame-ancestors", "'self'", *origins])
+
+
 # ── Request guards ───────────────────────────────────────────────────────────
 def host_allowed(host_header: str, extra: set) -> bool:
     """Reject unknown public hostnames, which is how DNS rebinding reaches LAN apps."""
@@ -149,7 +164,10 @@ def _record_failure(client: str) -> None:
         _failures.setdefault(client, []).append(time.monotonic())
 
 
-def init_app(app, get_sync_key) -> None:
+def init_app(app, get_sync_key, get_ha_url) -> None:
+    # Home Assistant addresses allowed to embed Farol, besides the configured HA_URL
+    extra_frames = ["http://homeassistant.local:8123",
+                    *os.environ.get("FRAME_ANCESTORS", "").replace(",", " ").split()]
     extra_hosts = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
@@ -180,7 +198,8 @@ def init_app(app, get_sync_key) -> None:
     @app.after_request
     def _headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        # Not X-Frame-Options: it can't name another origin, so it would block HA
+        response.headers.setdefault("Content-Security-Policy", frame_policy([get_ha_url(), *extra_frames]))
         response.headers.setdefault("Referrer-Policy", "same-origin")
         if request.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")

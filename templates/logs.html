@@ -18,7 +18,7 @@
            padding:4px 10px; font-size:.74rem; cursor:pointer; white-space:nowrap; font-family:inherit;
            transition:color .12s, border-color .12s, background .12s; }
     .btn:hover { color:var(--text); border-color:rgba(255,255,255,.22); }
-    .btn.on      { background:var(--primary); border-color:var(--primary); color:#fff; }
+    .btn.on      { background:var(--primary); border-color:var(--primary); color:var(--on-primary); }
     .btn.on-err  { background:var(--red);    border-color:var(--red);    color:#fff; }
     .btn.on-warn { background:var(--yellow); border-color:var(--yellow); color:#111; }
     .btn.on-dbg  { background:var(--purple); border-color:var(--purple); color:#fff; }
@@ -78,7 +78,7 @@
     mark { background:rgba(255,235,59,.22); color:inherit; border-radius:2px; padding:0 1px; }
 
     /* Scroll-to-bottom */
-    #scroll-btn { position:fixed; bottom:18px; right:18px; background:var(--primary); color:#fff;
+    #scroll-btn { position:fixed; bottom:18px; right:18px; background:var(--primary); color:var(--on-primary);
                   border:none; border-radius:20px; padding:6px 14px; font-size:.75rem; cursor:pointer;
                   display:none; box-shadow:0 2px 10px rgba(0,0,0,.45); }
     /* Narrow screens: drop the source column so the message keeps its width */

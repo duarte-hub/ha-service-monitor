@@ -4,73 +4,86 @@
 {% block head %}
   <style>
     /* ── Topbar extras ───────────────────────────────────────────────────── */
-    .topbar-version { font-size:.72rem; font-weight:400; opacity:.65; letter-spacing:.2px; }
-    .topbar-role { font-size:.68rem; font-weight:600; padding:2px 7px; border-radius:10px; letter-spacing:.3px; text-transform:uppercase; }
-    .topbar-role.primary   { background:rgba(255,255,255,.22); }
+    .topbar-version { font-size:var(--fs-xs); font-weight:400; color:var(--muted2); }
+    .topbar-role { font-size:var(--fs-xs); font-weight:600; padding:2px 7px; border-radius:10px; letter-spacing:.3px; text-transform:uppercase; }
+    .topbar-role.primary   { background:var(--pdim); color:var(--primary); }
     .topbar-role.secondary { background:rgba(255,165,0,.35); }
     .topbar-role.standalone { display:none; }
     .alerts-toggle { display:flex; align-items:center; gap:7px; cursor:pointer; user-select:none; }
     .toggle-track { width:30px; height:17px; border-radius:9px; background:rgba(255,255,255,.25); position:relative; transition:background .2s; flex-shrink:0; }
-    .toggle-track.on { background:rgba(255,255,255,.5); }
+    .toggle-track.on { background:var(--green); }
     .toggle-thumb { position:absolute; top:2.5px; left:2.5px; width:12px; height:12px; border-radius:50%; background:#fff; transition:transform .2s; box-shadow:0 1px 3px rgba(0,0,0,.25); }
     .toggle-track.on .toggle-thumb { transform:translateX(13px); }
 
-    /* ── Stats bar ───────────────────────────────────────────────────────── */
-    .stats-bar { background:var(--card-bg); border-bottom:1px solid var(--border); padding:0 24px; display:flex; }
-    .stat { padding:11px 24px; border-right:1px solid var(--border); display:flex; flex-direction:column; gap:1px; }
-    .stat:first-child { padding-left:0; }
-    .stat:last-child { border-right:none; }
-    .stat-val { font-size:1.25rem; font-weight:700; line-height:1.15; }
-    .stat-label { font-size:.62rem; color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
-    #stat-monitored { color:var(--primary); }
-    #stat-up  { color:var(--green); }
+    /* ── Summary line ────────────────────────────────────────────────────── */
+    .summary { display:flex; flex-wrap:wrap; gap:4px 20px; margin-bottom:16px; font-size:var(--fs-sm); color:var(--muted); }
+    .summary b { font-size:var(--fs-lg); font-weight:700; color:var(--text); margin-right:5px; }
+    #stat-up   { color:var(--green); }
     #stat-down { color:var(--red); }
 
+    /* ── Needs attention ─────────────────────────────────────────────────── */
+    .attention { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:20px; padding:12px 14px; border:1px solid rgba(229,57,53,.45); border-left:4px solid var(--red); border-radius:10px; background:rgba(229,57,53,.09); }
+    .attention[hidden] { display:none; }
+    .attention strong { font-size:var(--fs-md); margin-right:6px; }
+    .attention a, .attention span { font-size:var(--fs-sm); color:var(--text); text-decoration:none; padding:4px 10px; border-radius:6px; background:rgba(255,255,255,.06); }
+    .attention a:hover { background:rgba(255,255,255,.13); }
+
     /* ── Layout ──────────────────────────────────────────────────────────── */
-    .content { padding:24px; }
-    .section-hdr { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
-    .section-title { font-size:.65rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.09em; }
+    .content { padding:20px 24px 24px; }
+    .section-hdr { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+    .section-title { font-size:var(--fs-xs); font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
 
     /* ── Scan bar ────────────────────────────────────────────────────────── */
     .scan-bar { display:flex; align-items:center; gap:8px; background:var(--card-bg); border:1px solid var(--border); border-radius:10px; padding:8px 14px; margin-bottom:14px; }
-    .scan-bar input { flex:1; background:transparent; border:none; color:var(--text); font-size:.85rem; outline:none; font-family:inherit; min-width:0; }
+    .scan-bar input { flex:1; background:transparent; border:none; color:var(--text); font-size:var(--fs-md); outline:none; font-family:inherit; min-width:0; }
     .scan-bar input::placeholder { color:var(--muted); }
-    .btn-scan { background:var(--primary); color:#fff; border:none; border-radius:7px; padding:6px 16px; font-size:.82rem; font-weight:600; cursor:pointer; transition:opacity .15s; }
+    .more { position:relative; }
+    .more summary { list-style:none; cursor:pointer; }
+    .more summary::-webkit-details-marker { display:none; }
+    .more-menu { position:absolute; right:0; top:calc(100% + 6px); z-index:20; min-width:190px; padding:6px; background:#23262f; border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+    .more-menu button { width:100%; text-align:left; background:none; border:none; color:var(--text); font:inherit; font-size:var(--fs-sm); padding:8px 10px; border-radius:6px; cursor:pointer; }
+    .more-menu button:hover:not(:disabled) { background:var(--surface2); }
+    .more-menu button:disabled { opacity:.4; cursor:not-allowed; }
+    .btn-scan { background:var(--primary); color:var(--on-primary); border:none; border-radius:7px; padding:6px 16px; font-size:var(--fs-sm); font-weight:600; cursor:pointer; transition:opacity .15s; }
     .btn-scan:hover { opacity:.85; }
     .btn-scan:disabled { opacity:.35; cursor:not-allowed; }
-    .btn-filter { background:transparent; border:1px solid var(--border); border-radius:7px; color:var(--muted); padding:5px 12px; font-size:.78rem; cursor:pointer; transition:all .15s; white-space:nowrap; }
+    .btn-filter { background:transparent; border:1px solid var(--border); border-radius:7px; color:var(--muted); padding:5px 12px; font-size:var(--fs-sm); cursor:pointer; transition:all .15s; white-space:nowrap; }
     .btn-filter:hover { border-color:var(--primary); color:var(--primary); }
     .btn-filter.active { background:var(--pdim); border-color:var(--primary); color:var(--primary); font-weight:600; }
-    .scan-info { font-size:.75rem; color:var(--muted); margin-left:auto; }
+    .scan-info { font-size:var(--fs-xs); color:var(--muted); margin-left:auto; }
+
+    /* ── Access point / switch filter ────────────────────────────────────── */
+    .type-bar { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+    #infra-panel[hidden] { display:none; }
+    .infra-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; margin-bottom:8px; }
+    .infra-item { text-align:left; background:var(--card-bg); border:1px solid var(--border); border-radius:8px; padding:9px 12px; color:var(--text); font:inherit; cursor:pointer; }
+    .infra-item:hover { border-color:var(--primary); }
+    .infra-item.active { border-color:var(--primary); background:var(--pdim); }
+    .infra-item strong { display:flex; align-items:center; gap:7px; font-size:var(--fs-md); overflow-wrap:anywhere; }
+    .infra-item small { display:block; font-size:var(--fs-xs); color:var(--muted); margin-top:3px; }
+    .infra-note { font-size:var(--fs-xs); color:var(--muted); margin-bottom:10px; }
+    .role-tag { font-size:var(--fs-xs); font-weight:600; color:var(--primary); background:var(--pdim); border-radius:4px; padding:0 6px; }
+    .btn-filter:disabled { opacity:.4; cursor:not-allowed; }
 
     /* ── Device table ────────────────────────────────────────────────────── */
     .card { background:var(--card-bg); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
     .device-table { width:100%; border-collapse:collapse; }
-    .device-table th { font-size:.63rem; font-weight:600; color:var(--muted2); text-transform:uppercase; letter-spacing:.07em; padding:9px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; background:rgba(255,255,255,.018); }
-    .device-table td { padding:9px 12px; border-bottom:1px solid var(--border2); font-size:.84rem; vertical-align:middle; }
+    .device-table th { font-size:var(--fs-xs); font-weight:600; color:var(--muted2); text-transform:uppercase; letter-spacing:.06em; padding:9px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; background:rgba(255,255,255,.018); }
+    .device-table th .sort-extra { margin-left:14px; }
+    .device-table td { padding:10px 12px; border-bottom:1px solid var(--border2); font-size:var(--fs-md); vertical-align:middle; }
+    .device-table tr.is-down td { background:rgba(229,57,53,.07); }
     .device-table tr:last-child td { border-bottom:none; }
     .device-table tbody tr:hover td { background:rgba(255,255,255,.022); }
     .card.table-scroll { overflow-x:auto; }
     .th-sort { background:none; border:none; color:inherit; font:inherit; text-transform:inherit; letter-spacing:inherit; cursor:pointer; padding:0; display:inline-flex; align-items:center; gap:4px; }
     .th-sort:hover { color:var(--text); }
     .th-sort::after { content:'↕'; opacity:.4; }
-    th[aria-sort] .th-sort { color:var(--text); }
-    th[aria-sort="ascending"]  .th-sort::after { content:'↑'; opacity:1; color:var(--primary); }
-    th[aria-sort="descending"] .th-sort::after { content:'↓'; opacity:1; color:var(--primary); }
-    .device-filter { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:.8rem; padding:5px 10px; width:220px; font-family:inherit; }
+    [aria-sort] .th-sort { color:var(--text); }
+    [aria-sort="ascending"]  .th-sort::after { content:'↑'; opacity:1; color:var(--primary); }
+    [aria-sort="descending"] .th-sort::after { content:'↓'; opacity:1; color:var(--primary); }
+    .device-filter { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:7px; color:var(--text); font-size:var(--fs-sm); padding:5px 10px; width:220px; font-family:inherit; }
     .device-filter:focus { outline:none; border-color:var(--primary); }
-    .device-count { font-size:.75rem; color:var(--muted); white-space:nowrap; }
-
-    @media (max-width:820px) {
-      .stats-bar { padding:0 12px; overflow-x:auto; }
-      .stat { padding:9px 16px; }
-      .content { padding:14px 12px; }
-      .section-hdr { flex-wrap:wrap; }
-      .device-filter { flex:1; min-width:140px; width:auto; }
-      .scan-bar { flex-wrap:wrap; }
-      .scan-bar input { flex-basis:calc(100% - 30px); }
-      .device-table { min-width:900px; }
-    }
+    .device-count { font-size:var(--fs-xs); color:var(--muted); white-space:nowrap; }
 
     /* ── Status dot ──────────────────────────────────────────────────────── */
     .dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
@@ -78,31 +91,23 @@
     .dot.down    { background:var(--red);   box-shadow:0 0 6px rgba(229,57,53,.65); animation:pulse 1.4s infinite; }
     .dot.unknown { background:var(--muted); opacity:.5; }
 
-    /* ── IP pill ─────────────────────────────────────────────────────────── */
-    .ip-pill { font-family:'SF Mono','Fira Code',Menlo,monospace; font-size:.79rem; background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:5px; padding:2px 7px; color:var(--text); display:inline-block; letter-spacing:.01em; }
+    /* ── Status and device cells ─────────────────────────────────────────── */
+    .state-line { display:flex; align-items:center; gap:7px; font-size:var(--fs-sm); font-weight:600; white-space:nowrap; }
+    .state-sub { font-size:var(--fs-xs); color:var(--muted); margin:2px 0 0 15px; white-space:nowrap; }
+    .dev-ip { font-family:'SF Mono','Fira Code',Menlo,monospace; font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
 
     /* ── Name edit ───────────────────────────────────────────────────────── */
     .name-cell { display:flex; align-items:center; gap:5px; }
-    .name-view { cursor:pointer; font-weight:500; }
+    .name-view { cursor:pointer; font-weight:600; }
     .name-view:hover { color:var(--primary); }
-    .name-input { background:rgba(255,255,255,.07); border:1px solid var(--primary); border-radius:5px; color:var(--text); font-size:.84rem; padding:3px 8px; outline:none; width:140px; font-family:inherit; }
+    .name-input { background:rgba(255,255,255,.07); border:1px solid var(--primary); border-radius:5px; color:var(--text); font-size:var(--fs-md); padding:3px 8px; outline:none; width:140px; font-family:inherit; }
 
     /* ── Clickable rows ─────────────────────────────────────────────────── */
     .row-link { cursor:pointer; }
     .row-link:hover td { background:rgba(3,169,244,.04) !important; }
 
-    /* ── Monitor toggle ──────────────────────────────────────────────────── */
-    .mon-toggle { display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-size:.78rem; color:var(--muted); white-space:nowrap; }
-    .mon-toggle input { accent-color:var(--primary); cursor:pointer; }
-    .mon-toggle.active { color:var(--primary); }
-
-    /* ── Latency ─────────────────────────────────────────────────────────── */
-    .latency { font-size:.77rem; color:var(--muted); font-family:'SF Mono','Fira Code',monospace; }
-    .latency.fast { color:var(--green); }
-    .latency.slow { color:var(--yellow); }
-
     /* ── Port chips ──────────────────────────────────────────────────────── */
-    .port-chip { display:inline-flex; align-items:center; gap:3px; font-size:.69rem; font-family:'SF Mono','Fira Code',monospace; border-radius:4px; padding:2px 6px; margin:1px 2px; cursor:pointer; border:1px solid transparent; }
+    .port-chip { display:inline-flex; align-items:center; gap:3px; font-size:var(--fs-xs); font-family:'SF Mono','Fira Code',monospace; border-radius:4px; padding:2px 6px; margin:1px 2px; cursor:pointer; border:1px solid transparent; }
     .port-chip::before { content:''; width:5px; height:5px; border-radius:50%; flex-shrink:0; }
     .port-up      { color:var(--green);  border-color:rgba(76,175,80,.25);  background:rgba(76,175,80,.08); }
     .port-up::before    { background:var(--green); }
@@ -110,9 +115,9 @@
     .port-down::before  { background:var(--red); animation:pulse 1.4s infinite; }
     .port-unknown { color:var(--muted);  border-color:var(--border);        background:rgba(255,255,255,.03); }
     .port-unknown::before { background:var(--muted); opacity:.5; }
-    .port-add { color:var(--muted); font-size:.72rem; cursor:pointer; padding:2px 4px; opacity:.6; }
-    .port-add:hover { color:var(--primary); opacity:1; }
-    .sw-port-chip { display:inline-flex; align-items:center; gap:4px; font-size:.68rem;
+    .port-add { color:var(--muted); font-size:var(--fs-xs); cursor:pointer; padding:2px 4px; }
+    .port-add:hover { color:var(--primary); }
+    .sw-port-chip { display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-xs);
                     font-family:'SF Mono','Fira Code',monospace; border-radius:4px; padding:2px 7px;
                     border:1px solid rgba(38,166,154,.3); background:rgba(38,166,154,.08); color:#4db6ac;
                     cursor:default; white-space:nowrap; }
@@ -120,79 +125,90 @@
     .sw-port-chip.has-disc { border-color:rgba(255,152,0,.35); background:rgba(255,152,0,.08); color:#ffb74d; }
 
     /* ── Alert select ────────────────────────────────────────────────────── */
-    .alert-sel { background:rgba(255,255,255,.05); border:1px solid var(--border); border-radius:5px; color:var(--muted); font-size:.7rem; padding:2px 4px; cursor:pointer; outline:none; margin-top:3px; width:100%; }
+    .alert-sel { background:#23262f; border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:var(--fs-sm); padding:5px 6px; cursor:pointer; outline:none; width:150px; max-width:100%; }
     .alert-sel:focus { border-color:var(--primary); }
+    .alert-sel.off      { color:var(--muted2); background:transparent; }
     .alert-sel.critical { color:#ff5252; border-color:rgba(255,82,82,.35); background:rgba(255,82,82,.06); }
     .alert-sel.push     { color:var(--primary); border-color:rgba(3,169,244,.35); background:rgba(3,169,244,.06); }
     .alert-sel.email    { color:var(--yellow); border-color:rgba(255,152,0,.35); background:rgba(255,152,0,.06); }
 
     /* ── Delete btn ──────────────────────────────────────────────────────── */
-    .btn-del { background:none; border:none; color:transparent; cursor:pointer; font-size:.82rem; padding:2px 5px; border-radius:4px; transition:all .12s; }
+    .btn-del { background:none; border:none; color:var(--dim); cursor:pointer; font-size:var(--fs-sm); padding:4px 7px; border-radius:4px; transition:all .12s; }
     tr:hover .btn-del { color:var(--muted); }
     .btn-del:hover { color:var(--red) !important; background:rgba(229,57,53,.1); }
 
     /* ── HA section ──────────────────────────────────────────────────────── */
     .ha-section-hdr { display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; padding:3px 0; }
     .ha-section-hdr:hover .section-title { color:var(--text); }
-    .collapse-arrow { font-size:.62rem; color:var(--muted); transition:transform .2s; display:inline-block; }
+    .collapse-arrow { font-size:var(--fs-xs); color:var(--muted); transition:transform .2s; display:inline-block; }
     .collapse-arrow.open { transform:rotate(90deg); }
-    .ha-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:14px; margin-top:16px; }
+    .ha-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:10px; margin-top:10px; align-items:start; }
 
-    /* ── HA cards ────────────────────────────────────────────────────────── */
-    .ha-card { background:var(--card-bg); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:flex; flex-direction:column; }
-    .ha-card-strip { height:3px; flex-shrink:0; }
-    .ha-card-strip.ok   { background:var(--green); }
-    .ha-card-strip.down { background:var(--red); }
-    .ha-card-strip.skip { background:rgba(155,155,155,.2); }
-    .ha-card-inner { padding:14px 16px; flex:1; }
-    .ha-card-hdr { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:5px; }
-    .ha-card-title { font-weight:600; font-size:.88rem; }
-    .ha-badge { font-size:.68rem; font-weight:600; padding:2px 8px; border-radius:5px; white-space:nowrap; text-transform:uppercase; letter-spacing:.04em; }
+    /* ── HA cards: one line when healthy, expanded when not ──────────────── */
+    .ha-card { background:var(--card-bg); border:1px solid var(--border); border-left:3px solid var(--green); border-radius:8px; }
+    .ha-card.down { border-left-color:var(--red); border-color:rgba(229,57,53,.5); border-left-width:3px; }
+    .ha-card.skip { border-left-color:var(--dim); }
+    .ha-card summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px; padding:10px 12px; }
+    .ha-card summary::-webkit-details-marker { display:none; }
+    .ha-card summary::after { content:'▸'; color:var(--muted2); font-size:var(--fs-xs); }
+    .ha-card[open] summary::after { content:'▾'; }
+    .ha-card-inner { padding:0 12px 12px; }
+    .ha-card-title { font-weight:600; font-size:var(--fs-md); flex:1; }
+    .ha-update { font-size:var(--fs-xs); color:var(--yellow); white-space:nowrap; }
+    .ha-badge { font-size:var(--fs-xs); font-weight:600; padding:2px 8px; border-radius:5px; white-space:nowrap; text-transform:uppercase; letter-spacing:.04em; }
     .ha-badge.running { background:rgba(76,175,80,.14); color:var(--green); }
     .ha-badge.stopped { background:rgba(229,57,53,.14); color:var(--red); }
     .ha-badge.skip    { background:rgba(155,155,155,.1); color:var(--muted); }
-    .ha-detail { color:var(--muted); font-size:.78rem; line-height:1.45; }
-    .vtag { font-size:.67rem; padding:2px 7px; border-radius:4px; background:rgba(255,255,255,.05); color:var(--muted); border:1px solid var(--border); }
+    .ha-detail { color:var(--muted); font-size:var(--fs-sm); line-height:1.45; }
+    .vtag { font-size:var(--fs-xs); padding:2px 7px; border-radius:4px; background:rgba(255,255,255,.05); color:var(--muted); border:1px solid var(--border); }
     .vtag b { color:var(--text); font-weight:600; }
-    .btn-action { background:var(--pdim); color:var(--primary); border:1px solid rgba(3,169,244,.28); border-radius:5px; padding:3px 10px; font-size:.72rem; cursor:pointer; font-family:inherit; font-weight:500; transition:background .15s; }
+    .btn-action { margin-top:10px; background:var(--pdim); color:var(--primary); border:1px solid rgba(3,169,244,.28); border-radius:5px; padding:4px 12px; font-size:var(--fs-xs); cursor:pointer; font-family:inherit; font-weight:500; transition:background .15s; }
     .btn-action:hover:not(:disabled) { background:rgba(3,169,244,.22); }
     .btn-action:disabled { opacity:.4; cursor:not-allowed; }
-    .update-progress { margin-top:10px; padding:8px 12px; background:rgba(3,169,244,.06); border:1px solid rgba(3,169,244,.14); border-radius:7px; font-size:.78rem; color:var(--muted); display:none; }
-    .update-log { margin-top:5px; max-height:160px; overflow-y:auto; font-size:.67rem; font-family:'SF Mono','Fira Code',monospace; white-space:pre-wrap; word-break:break-all; line-height:1.5; }
+    .update-progress { margin-top:10px; padding:8px 12px; background:rgba(3,169,244,.06); border:1px solid rgba(3,169,244,.14); border-radius:7px; font-size:var(--fs-sm); color:var(--muted); display:none; }
+    .update-log { margin-top:5px; max-height:160px; overflow-y:auto; font-size:var(--fs-xs); font-family:'SF Mono','Fira Code',monospace; white-space:pre-wrap; word-break:break-all; line-height:1.5; }
     .update-log .log-err { color:var(--red); }
 
     /* ── Uptime bars ────────────────────────────────────────────────────── */
-    .ubar { display:flex; align-items:center; gap:5px; margin:1.5px 0; }
-    .ubar-lbl { font-size:.58rem; color:var(--muted2); font-family:'SF Mono','Fira Code',monospace; width:20px; text-align:right; flex-shrink:0; }
-    .ubar-track { width:52px; height:4px; border-radius:2px; background:rgba(255,255,255,.07); overflow:hidden; flex-shrink:0; }
-    .ubar-fill { height:100%; border-radius:2px; transition:width .4s ease; }
-    .ubar-val { font-size:.6rem; font-weight:600; font-family:'SF Mono','Fira Code',monospace; width:28px; }
-
-    /* ── Feature tags ───────────────────────────────────────────────────── */
-    .ftag { display:inline-flex; align-items:center; font-size:.6rem; font-weight:700; border-radius:3px; padding:2px 5px; letter-spacing:.04em; text-transform:uppercase; white-space:nowrap; margin:1px 1px; border:1px solid transparent; cursor:default; }
-    .ftag-snmp   { background:rgba(3,169,244,.1);   color:#29b6f6; border-color:rgba(3,169,244,.3); }
-    .ftag-onvif  { background:rgba(156,39,176,.1);  color:#ce93d8; border-color:rgba(156,39,176,.3); }
-    .ftag-sec    { background:rgba(76,175,80,.1);   color:#81c784; border-color:rgba(76,175,80,.3); }
-    .ftag-web    { background:rgba(38,166,154,.1);  color:#4db6ac; border-color:rgba(38,166,154,.3); }
-    .ftag-msg    { background:rgba(255,193,7,.1);   color:#ffd54f; border-color:rgba(255,193,7,.3); }
-    .ftag-media  { background:rgba(255,152,0,.1);   color:#ffb74d; border-color:rgba(255,152,0,.3); }
-    .ftag-sys    { background:rgba(144,164,174,.1); color:#b0bec5; border-color:rgba(144,164,174,.3); }
-    .ftag-file   { background:rgba(126,87,194,.1);  color:#b39ddb; border-color:rgba(126,87,194,.3); }
-    .ftag-warn   { background:rgba(229,57,53,.1);   color:#ef9a9a; border-color:rgba(229,57,53,.3); }
-    .ftag-net    { background:rgba(41,182,246,.08); color:#4fc3f7; border-color:rgba(41,182,246,.25); }
-    .ftag-other  { background:rgba(255,255,255,.05);color:var(--muted); border-color:var(--border); }
+    .ubar { display:flex; align-items:center; gap:8px; }
+    .ubar-track { display:block; width:96px; height:8px; border-radius:4px; background:rgba(255,255,255,.1); overflow:hidden; flex-shrink:0; }
+    .ubar-fill { display:block; height:100%; border-radius:4px; transition:width .4s ease; }
+    .ubar-val { font-size:var(--fs-sm); font-weight:600; }
+    .ubar-sub { font-size:var(--fs-xs); color:var(--muted); margin-top:3px; }
 
     /* ── Peer status pill ───────────────────────────────────────────────── */
-    .peer-pill { display:inline-flex; align-items:center; gap:5px; font-size:.78rem; opacity:.9; }
+    .peer-pill { display:inline-flex; align-items:center; gap:5px; font-size:var(--fs-sm); }
     .peer-pill-dot { width:6px; height:6px; border-radius:50%; flex-shrink:0; }
     .peer-pill-dot.ok   { background:var(--green); }
     .peer-pill-dot.warn { background:var(--yellow); }
     .peer-pill-dot.down { background:var(--red); animation:pulse 1.4s infinite; }
 
+    .sync-pill { color:var(--text); text-decoration:none; padding:3px 9px; border:1px solid var(--border); border-radius:12px; white-space:nowrap; }
+    .sync-pill[hidden] { display:none; }
+    @media (max-width:560px) { .topbar-version { display:none; } .topbar-right { gap:8px; } }
+
     /* ── Misc ────────────────────────────────────────────────────────────── */
-    .empty-row td { text-align:center; color:var(--muted); padding:40px; font-size:.88rem; }
-    .footer { text-align:center; color:var(--muted2); font-size:.68rem; padding:28px 0 10px; }
-    .td-muted { color:var(--muted); font-size:.78rem; }
+    .empty-row td { text-align:center; color:var(--muted); padding:40px; font-size:var(--fs-md); }
+    .footer { text-align:center; color:var(--muted2); font-size:var(--fs-xs); padding:28px 0 10px; }
+
+    /* ── Narrow screens: each device becomes a card ──────────────────────── */
+    @media (max-width:820px) {
+      .content { padding:14px 12px; }
+      .section-hdr { flex-wrap:wrap; }
+      .device-filter { flex:1; min-width:140px; width:auto; }
+      .scan-bar { flex-wrap:wrap; }
+      .scan-bar input { flex-basis:calc(100% - 30px); }
+      .card.table-scroll { background:none; border:none; overflow:visible; }
+      .device-table, .device-table tbody, .device-table td { display:block; }
+      .device-table thead { display:none; }
+      .device-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto auto; grid-template-areas:'device status del' 'uptime uptime uptime' 'ports ports ports' 'conn alerts alerts'; gap:8px 10px; padding:12px; margin-bottom:10px; background:var(--card-bg); border:1px solid var(--border); border-radius:10px; }
+      .device-table tbody tr.is-down { border-color:rgba(229,57,53,.55); background:#2a1c1e; }
+      .device-table tbody td, .device-table tbody tr:hover td, .device-table tr.is-down td { padding:0; border:none; background:none !important; }
+      .device-table tbody tr.empty-row { display:block; }
+      .device-table tbody tr.empty-row td { padding:24px 8px; }
+      .c-status { grid-area:status; } .c-device { grid-area:device; } .c-uptime { grid-area:uptime; }
+      .c-ports { grid-area:ports; } .c-conn { grid-area:conn; align-self:center; overflow:hidden; } .c-alerts { grid-area:alerts; justify-self:end; } .c-del { grid-area:del; justify-self:end; }
+    }
   </style>
 {% endblock %}
 {% block topbar_left %}
@@ -205,33 +221,24 @@
       <span id="alerts-label">Alerts</span>
     </span>
     {% if node_role == 'primary' %}<span id="peer-pill" class="peer-pill" style="display:none"><span class="peer-pill-dot" id="peer-dot"></span><span id="peer-label">Peer</span></span>{% endif %}
+    <a id="sync-pill" class="peer-pill sync-pill" href="/config#sync" hidden><span class="peer-pill-dot" id="sync-dot"></span><span id="sync-label"></span></a>
     <span class="live-dot"></span>
 {% endblock %}
 {% block content %}
 
-<div class="stats-bar">
-  <div class="stat">
-    <span class="stat-val" id="stat-total">—</span>
-    <span class="stat-label">Devices</span>
-  </div>
-  <div class="stat">
-    <span class="stat-val" id="stat-monitored">—</span>
-    <span class="stat-label">Monitored</span>
-  </div>
-  <div class="stat">
-    <span class="stat-val" id="stat-up">—</span>
-    <span class="stat-label">Up</span>
-  </div>
-  <div class="stat">
-    <span class="stat-val" id="stat-down">—</span>
-    <span class="stat-label">Down</span>
-  </div>
-</div>
-
 <div class="content">
 
+<div class="summary">
+  <span><b id="stat-total">—</b>devices</span>
+  <span><b id="stat-monitored">—</b>monitored</span>
+  <span><b id="stat-up">—</b>up</span>
+  <span><b id="stat-down">—</b>down</span>
+</div>
+
+<div class="attention" id="attention" role="region" aria-label="Needs attention" hidden></div>
+
 <!-- HA Services -->
-<div style="margin-bottom:32px">
+<div style="margin-bottom:24px">
   <div class="ha-section-hdr" onclick="toggleHA()">
     <span class="collapse-arrow open" id="ha-arrow">&#9654;</span>
     <span class="section-title">HA Add-on Services</span>
@@ -242,18 +249,13 @@
     <div class="ha-grid" id="ha-services-grid">
       {% for name, svc in state.services.items() %}
       {% set strip_cls = 'ok' if svc.ok else ('skip' if svc.status == 'not_installed' else 'down') %}
-      <div class="ha-card">
-        <div class="ha-card-strip {{ strip_cls }}"></div>
+      <details class="ha-card {{ strip_cls }}"{% if strip_cls == 'down' %} open{% endif %}>
+        <summary>
+          <span class="ha-card-title">{{ name }}</span>
+          {% if 'update' in (svc.detail or '')|lower and 'available' in (svc.detail or '')|lower %}<span class="ha-update">update available</span>{% endif %}
+          <span class="ha-badge {{ 'running' if svc.ok else ('skip' if svc.status == 'not_installed' else 'stopped') }}">{{ svc.status }}</span>
+        </summary>
         <div class="ha-card-inner">
-          <div class="ha-card-hdr">
-            <span class="ha-card-title">{{ name }}</span>
-            <div style="display:flex;gap:6px;align-items:center">
-              {% if name == 'Zigbee2MQTT Edge' %}
-              <button class="btn-action" id="btn-z2m" onclick="updateZ2M()">Update</button>
-              {% endif %}
-              <span class="ha-badge {{ 'running' if svc.ok else ('skip' if svc.status == 'not_installed' else 'stopped') }}">{{ svc.status }}</span>
-            </div>
-          </div>
           <div class="ha-detail">{{ svc.detail }}</div>
           {% if svc.versions %}
           <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px">
@@ -264,6 +266,7 @@
           </div>
           {% endif %}
           {% if name == 'Zigbee2MQTT Edge' %}
+          <button class="btn-action" id="btn-z2m" onclick="updateZ2M()">Update</button>
           <div class="update-progress" id="z2m-progress">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
               <div id="z2m-msg" style="flex:1"></div>
@@ -273,12 +276,11 @@
           </div>
           {% endif %}
         </div>
-      </div>
+      </details>
       {% endfor %}
       {% if not state.services %}
-      <div class="ha-card">
-        <div class="ha-card-strip skip"></div>
-        <div class="ha-card-inner"><div class="ha-detail">Waiting for first poll…</div></div>
+      <div class="ha-card skip">
+        <div class="ha-card-inner" style="padding-top:12px"><div class="ha-detail">Waiting for first poll…</div></div>
       </div>
       {% endif %}
     </div>
@@ -298,29 +300,40 @@
   <input type="text" id="scan-network" placeholder="Network CIDR (e.g. 192.168.0.0/24 — leave blank to auto-detect)">
   <button class="btn-filter active" id="btn-monitored" onclick="toggleMonitoredFilter()">Monitored only</button>
   <button class="btn-scan" id="btn-scan" onclick="startScan()">Scan Now</button>
-  <button class="btn-scan" id="btn-nmap-all" onclick="startNmapAll()" style="background:rgba(3,169,244,.18);border:1px solid rgba(3,169,244,.5);">Nmap All</button>
-  <span id="nmap-all-info" style="font-size:.75rem;color:var(--muted);white-space:nowrap"></span>
+  <details class="more" id="more-menu">
+    <summary class="btn-filter">More ▾</summary>
+    <div class="more-menu">
+      <button id="btn-nmap-all" onclick="document.getElementById('more-menu').open=false;startNmapAll()">Nmap all devices</button>
+    </div>
+  </details>
+  <span id="nmap-all-info" style="font-size:var(--fs-xs);color:var(--muted);white-space:nowrap"></span>
+</div>
+
+<div class="type-bar" role="group" aria-label="Filter by access point or switch">
+  <button class="btn-filter active" data-kind="" aria-pressed="true" onclick="setInfraKind('')">All devices</button>
+  <button class="btn-filter" data-kind="ap" aria-pressed="false" onclick="setInfraKind('ap')">Access points <span id="count-ap"></span></button>
+  <button class="btn-filter" data-kind="switch" aria-pressed="false" onclick="setInfraKind('switch')">Switches <span id="count-switch"></span></button>
+</div>
+<div id="infra-panel" hidden>
+  <div class="infra-list" id="infra-list"></div>
+  <div class="infra-note" id="infra-note" aria-live="polite"></div>
 </div>
 
 <div class="card table-scroll">
   <table class="device-table" id="device-table">
     <thead>
       <tr>
-        <th data-sort="status" style="width:28px"><button class="th-sort" onclick="sortBy('status')" aria-label="Sort by status" title="Sort by status"></button></th>
-        <th data-sort="ip"><button class="th-sort" onclick="sortBy('ip')">IP</button></th>
-        <th data-sort="name"><button class="th-sort" onclick="sortBy('name')">Name</button></th>
-        <th data-sort="last_seen"><button class="th-sort" onclick="sortBy('last_seen')">Last Seen</button></th>
-        <th data-sort="latency"><button class="th-sort" onclick="sortBy('latency')">Latency</button></th>
-        <th data-sort="uptime"><button class="th-sort" onclick="sortBy('uptime')" title="Sort by 24h uptime">Uptime</button></th>
+        <th data-sort="status"><button class="th-sort" onclick="sortBy('status')">Status</button></th>
+        <th><span data-sort="name"><button class="th-sort" onclick="sortBy('name')">Device</button></span><span class="sort-extra" data-sort="ip"><button class="th-sort" onclick="sortBy('ip')">IP</button></span></th>
+        <th data-sort="uptime"><button class="th-sort" onclick="sortBy('uptime')" title="Sort by 24h uptime">Uptime 24h</button></th>
         <th>Ports</th>
         <th>Connection</th>
-        <th>Tags</th>
-        <th>Monitor</th>
+        <th>Alerts</th>
         <th style="width:32px"></th>
       </tr>
     </thead>
     <tbody id="device-tbody">
-      <tr class="empty-row"><td colspan="11">No devices yet — click Scan Now</td></tr>
+      <tr class="empty-row"><td colspan="7">No devices yet — click Scan Now</td></tr>
     </tbody>
   </table>
 </div>
@@ -364,6 +377,27 @@
     document.getElementById('stat-monitored').textContent = monitored || '—';
     document.getElementById('stat-up').textContent        = monitored ? up   : '—';
     document.getElementById('stat-down').textContent      = monitored ? down : '—';
+    renderAttention();
+  }
+
+  // ── Needs attention ────────────────────────────────────────────────────
+  const _haProblems = {{ state.services.items() | rejectattr('1.ok') | map('first') | list | tojson }};
+
+  const _closedPorts = d => (d.ports || []).filter(p => (d.port_status || {})[String(p)] === false);
+  const _label = d => d.name || d.hostname || d.ip;
+
+  function renderAttention() {
+    const monitored = _devices.filter(d => d.monitored);
+    const link = (d, text) => `<a href="/device/${esc(d.ip)}">${esc(_label(d))} ${text}</a>`;
+    const items = [
+      ...monitored.filter(d => d.status === 'down').map(d => link(d, 'is offline')),
+      ...monitored.filter(d => d.status !== 'down' && _closedPorts(d).length)
+        .map(d => { const c = _closedPorts(d); return link(d, `port${c.length > 1 ? 's' : ''} ${c.map(esc).join(', ')} closed`); }),
+      ..._haProblems.map(n => `<span>${esc(n)} needs a look</span>`),
+    ];
+    const box = document.getElementById('attention');
+    box.hidden = !items.length;
+    box.innerHTML = items.length ? `<strong>⚠ Needs attention</strong>${items.join('')}` : '';
   }
 
   // ── Device table ───────────────────────────────────────────────────────
@@ -372,22 +406,83 @@
   let _editingPortsIp = null;
   let _monitoredOnly = true;
 
+  // ── Access point / switch filter ───────────────────────────────────────
+  let _infra = [];
+  let _infraKind = '';   // '', 'ap' or 'switch'
+  let _infraId = '';     // one unit, or '' for every unit of that kind
+  const _KIND_NAMES = {ap: ['access point', 'access points'], switch: ['switch', 'switches']};
+
+  const _infraSelected = () => _infra.filter(u => u.type === _infraKind && (!_infraId || u.id === _infraId));
+
+  function setInfraKind(kind) { _infraKind = kind; _infraId = ''; renderDevices(); }
+
+  // The units themselves plus everything connected to them
+  function _infraIps() {
+    return new Set(_infraSelected().flatMap(u => [u.ip, ...u.client_ips]).filter(Boolean));
+  }
+
+  function renderInfra(shown) {
+    for (const kind of ['ap', 'switch']) {
+      document.getElementById(`count-${kind}`).textContent = `(${_infra.filter(u => u.type === kind).length})`;
+    }
+    document.querySelectorAll('.type-bar button').forEach(b => {
+      const on = b.dataset.kind === _infraKind;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on);
+    });
+    // This view lists everything connected, so "Monitored only" doesn't apply
+    document.getElementById('btn-monitored').disabled = !!_infraKind;
+    document.getElementById('infra-panel').hidden = !_infraKind;
+    if (!_infraKind) return;
+
+    const units = _infra.filter(u => u.type === _infraKind);
+    const [one, many] = _KIND_NAMES[_infraKind];
+    const list = document.getElementById('infra-list');
+    list.replaceChildren(...units.map(u => {
+      const el = document.createElement('button');
+      el.className = 'infra-item' + (u.id === _infraId ? ' active' : '');
+      el.setAttribute('aria-pressed', u.id === _infraId);
+      el.onclick = () => { _infraId = _infraId === u.id ? '' : u.id; renderDevices(); };
+      const state = u.status === 'up' ? 'up' : u.status === 'down' ? 'down' : 'unknown';
+      const stateText = {up: 'Online', down: 'Offline', unknown: 'Status not monitored'}[state];
+      el.innerHTML = `<strong><span class="dot ${state}" title="${stateText}"></span>${esc(u.name)}</strong>`
+        + `<small>${esc(u.ip || 'No IP address')} · ${u.client_count} client${u.client_count === 1 ? '' : 's'}`
+        + `${state === 'down' ? ' · Offline' : ''}</small>`;
+      return el;
+    }));
+
+    let note;
+    if (!units.length) {
+      note = `No ${many} found yet. Add them under Settings → Network, or connect Meraki or Aruba Central.`;
+    } else {
+      const selected = _infraSelected();
+      const noIp = selected.reduce((n, u) => n + Math.max(0, u.client_count - u.client_ips.length), 0);
+      note = `Showing ${shown} device${shown === 1 ? '' : 's'} on ${_infraId ? selected[0]?.name : `all ${many}`}, `
+        + `including unmonitored ones. Select ${_infraId ? 'it again to show them all' : `one ${one} to narrow the list`}.`
+        + (noIp ? ` ${noIp} client${noIp === 1 ? ' has' : 's have'} no IP address; see the Clients page.` : '');
+    }
+    document.getElementById('infra-note').textContent = note;
+  }
+
+  function _roleTag(ip) {
+    const unit = _infra.find(u => u.ip && u.ip === ip);
+    return unit ? ` <span class="role-tag">${unit.type === 'ap' ? 'AP' : 'Switch'}</span>` : '';
+  }
+
   function toggleMonitoredFilter() {
     _monitoredOnly = !_monitoredOnly;
     document.getElementById('btn-monitored').classList.toggle('active', _monitoredOnly);
     renderDevices();
   }
 
-  function _statusDot(d) {
-    const cls = d.monitored ? (d.status === 'up' ? 'up' : d.status === 'down' ? 'down' : 'unknown') : 'unknown';
-    return `<span class="dot ${cls}"></span>`;
-  }
-
-  function _latencyCell(d) {
-    if (!d.monitored || d.ping_latency_ms == null) return '<span class="latency">—</span>';
-    const ms = d.ping_latency_ms;
-    const cls = ms < 10 ? 'fast' : ms > 100 ? 'slow' : '';
-    return `<span class="latency ${cls}">${ms.toFixed(1)} ms</span>`;
+  // Status in words (not colour alone), with latency or last-seen underneath
+  function _statusCell(d) {
+    const state = !d.monitored ? 'unknown' : d.status === 'up' ? 'up' : d.status === 'down' ? 'down' : 'unknown';
+    const text = !d.monitored ? 'Not monitored' : {up: 'Online', down: 'Offline', unknown: 'Unknown'}[state];
+    let sub = '';
+    if (state === 'up' && d.ping_latency_ms != null) sub = `${d.ping_latency_ms.toFixed(1)} ms`;
+    else if (d.last_seen) sub = `seen ${_lastSeen(d.last_seen)}`;
+    return `<div class="state-line"><span class="dot ${state}"></span>${text}</div><div class="state-sub">${sub}</div>`;
   }
 
   function _lastSeen(iso) {
@@ -435,74 +530,34 @@
   function cancelPortEdit() { _editingPortsIp = null;  renderDevices(); }
 
   function _alertSelClass(mode) {
+    if (mode === 'off')           return 'off';
     if (mode === 'push_critical') return 'critical';
     if (mode === 'push_normal')   return 'push';
     if (mode === 'email')         return 'email';
     return '';
   }
 
-  const _PROTO_CLASS = {
-    SSH: 'ftag-sec', HTTPS: 'ftag-sec',
-    HTTP: 'ftag-web', FTP: 'ftag-web',
-    SMTP: 'ftag-msg', MQTT: 'ftag-msg', POP3: 'ftag-msg', IMAP: 'ftag-msg',
-    RTSP: 'ftag-media',
-    RDP: 'ftag-sys', VNC: 'ftag-sys',
-    SMB: 'ftag-file', NFS: 'ftag-file', iSCSI: 'ftag-file', rsync: 'ftag-file',
-    Telnet: 'ftag-warn', Modbus: 'ftag-warn',
-    DNS: 'ftag-net', Print: 'ftag-net',
-  };
   function _uptimeCell(d) {
-    if (!d.monitored) return '<span style="color:var(--muted2);font-size:.7rem">—</span>';
+    if (!d.monitored) return '<span style="color:var(--muted2)">—</span>';
     const u = d.uptime || {};
-    const wins = [{k:'h1',l:'1h'},{k:'h24',l:'24h'}];
-    return wins.map(({k, l}) => {
-      const pct = u[k];
-      if (pct == null) {
-        return `<div class="ubar"><span class="ubar-lbl">${l}</span><span class="ubar-track"></span><span class="ubar-val" style="color:var(--muted2)">—</span></div>`;
-      }
-      const col = pct >= 90 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)';
-      return `<div class="ubar">
-        <span class="ubar-lbl">${l}</span>
-        <span class="ubar-track"><span class="ubar-fill" style="width:${pct}%;background:${col}"></span></span>
-        <span class="ubar-val" style="color:${col}">${pct}%</span>
-      </div>`;
-    }).join('');
+    if (u.h24 == null) return '<span class="ubar-sub">No data yet</span>';
+    const colour = pct => pct >= 90 ? 'var(--green)' : pct >= 50 ? 'var(--yellow)' : 'var(--red)';
+    const hour = u.h1 == null ? '' : `<div class="ubar-sub">Last hour <span style="color:${colour(u.h1)}">${u.h1}%</span></div>`;
+    return `<div class="ubar" title="Last 24 hours">
+        <span class="ubar-track"><span class="ubar-fill" style="width:${u.h24}%;background:${colour(u.h24)}"></span></span>
+        <span class="ubar-val">${u.h24}%</span>
+      </div>${hour}`;
   }
 
-  function _tagsCell(d) {
-    const f = d.features || {};
-    let html = '';
-    if (f.snmp) {
-      const info = f.snmp_info || {};
-      const parts = [info.sysName, info.sysDescr, info.sysLocation].filter(Boolean);
-      const tip = parts.join(' · ').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-      html += `<span class="ftag ftag-snmp" title="${tip}">SNMP</span>`;
-    }
-    if (f.onvif) html += '<span class="ftag ftag-onvif">ONVIF</span>';
-    for (const p of (f.protocols || [])) {
-      const cls = _PROTO_CLASS[p] || 'ftag-other';
-      html += `<span class="ftag ${cls}">${p}</span>`;
-    }
-    return html || '<span style="color:var(--muted2);font-size:.7rem">—</span>';
-  }
-
-  function _monitorCell(d) {
-    const checked  = d.monitored ? 'checked' : '';
-    const toggle = `<label class="mon-toggle ${d.monitored?'active':''}">
-      <input type="checkbox" ${checked} onchange="setMonitor('${d.ip}',this.checked)">
-      ${d.monitored ? 'On' : 'Off'}
-    </label>`;
-    if (!d.monitored) return toggle;
-    const mode = d.alert_mode || 'default';
-    const cls  = _alertSelClass(mode);
-    const sel  = `<select class="alert-sel ${cls}" onchange="setAlertMode('${d.ip}',this)">
-      <option value="default"${mode==='default'?' selected':''}>Default</option>
-      <option value="push_critical"${mode==='push_critical'?' selected':''}>Critical push</option>
-      <option value="push_normal"${mode==='push_normal'?' selected':''}>Normal push</option>
-      <option value="email"${mode==='email'?' selected':''}>Email</option>
-      <option value="none"${mode==='none'?' selected':''}>Silent</option>
-    </select>`;
-    return `<div style="display:flex;flex-direction:column;gap:3px">${toggle}${sel}</div>`;
+  // One control for both "is it monitored" and "how should it alert"
+  const _ALERT_OPTIONS = [
+    ['off', 'Not monitored'], ['default', 'Default alerts'], ['push_critical', 'Critical push'],
+    ['push_normal', 'Normal push'], ['email', 'Email'], ['none', 'Monitor silently'],
+  ];
+  function _alertsCell(d) {
+    const mode = d.monitored ? (d.alert_mode || 'default') : 'off';
+    const options = _ALERT_OPTIONS.map(([v, l]) => `<option value="${v}"${v === mode ? ' selected' : ''}>${l}</option>`).join('');
+    return `<select class="alert-sel ${_alertSelClass(mode)}" aria-label="Monitoring and alerts for ${d.ip}" onchange="setAlertMode('${d.ip}',this.value)">${options}</select>`;
   }
 
   // Wireless interface name patterns (Aruba, Qualcomm Atheros, MediaTek, generic)
@@ -577,28 +632,28 @@
   function _rowHtml(raw, dim) {
     const d = escDeep(raw);   // every cell below builds HTML from this copy
     const dimStyle = dim ? ' style="opacity:.3"' : '';
-    const cls = dim ? '' : ' class="row-link"';
+    const down = raw.monitored && raw.status === 'down';
+    const cls = ` class="${dim ? '' : 'row-link'}${down ? ' is-down' : ''}"`;
     const nav = dim ? '' : ` onclick="goDevice('${d.ip}')"`;
     return `<tr data-ip="${d.ip}"${dimStyle}${cls}${nav}>
-      <td>${_statusDot(d)}</td>
-      <td><span class="ip-pill">${d.ip}</span></td>
-      <td>${_nameCell(d)}</td>
-      <td class="td-muted">${_lastSeen(d.last_seen)}</td>
-      <td>${_latencyCell(d)}</td>
-      <td>${_uptimeCell(d)}</td>
-      <td>${_portsCell(d)}</td>
-      <td>${_swPortCell(d)}</td>
-      <td>${_tagsCell(d)}</td>
-      <td onclick="event.stopPropagation()">${_monitorCell(d)}</td>
-      <td onclick="event.stopPropagation()"><button class="btn-del" title="Remove" onclick="deleteDevice('${d.ip}')">✕</button></td>
+      <td class="c-status">${_statusCell(d)}</td>
+      <td class="c-device">${_nameCell(d)}<div class="dev-ip">${d.ip}${_roleTag(raw.ip)}</div></td>
+      <td class="c-uptime">${_uptimeCell(d)}</td>
+      <td class="c-ports">${_portsCell(d)}</td>
+      <td class="c-conn">${_swPortCell(d)}</td>
+      <td class="c-alerts" onclick="event.stopPropagation()">${_alertsCell(d)}</td>
+      <td class="c-del" onclick="event.stopPropagation()"><button class="btn-del" title="Remove" aria-label="Remove ${d.ip}" onclick="deleteDevice('${d.ip}')">✕</button></td>
     </tr>`;
   }
 
-  async function setAlertMode(ip, selectEl) {
-    const mode = selectEl.value;
-    selectEl.className = 'alert-sel ' + _alertSelClass(mode);
-    await fetch(`/api/devices/${ip}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({alert_mode: mode})});
-    const d = _devices.find(d => d.ip === ip); if (d) d.alert_mode = mode;
+  async function setAlertMode(ip, value) {
+    const patch = value === 'off' ? {monitored: false} : {monitored: true, alert_mode: value};
+    try {
+      const r = await fetch(`/api/devices/${ip}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(patch)});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = _devices.find(d => d.ip === ip); if (d) Object.assign(d, patch);
+    } catch(e) { toast('Could not change alerts — ' + e.message, 'err'); }
+    renderDevices();
   }
 
   async function savePorts(ip) {
@@ -617,18 +672,19 @@
   try { _sort = JSON.parse(localStorage.getItem('farol.deviceSort')) || _sort; } catch(_) {}
 
   const _ipNum = ip => String(ip).split('.').reduce((a, o) => a * 256 + (+o || 0), 0);
+  // Lower is more urgent: offline, closed ports, unknown, healthy, not monitored
+  const _urgency = d => !d.monitored ? 4 : d.status === 'down' ? 0 : _closedPorts(d).length ? 1 : d.status === 'up' ? 3 : 2;
   const _SORT_KEYS = {
-    status:    d => !d.monitored ? 2 : d.status === 'down' ? 0 : d.status === 'up' ? 1 : 2,
-    ip:        d => _ipNum(d.ip),
-    name:      d => (d.name || d.hostname || '').toLowerCase(),
-    last_seen: d => d.last_seen ? Date.parse(d.last_seen) : null,
-    latency:   d => d.monitored ? d.ping_latency_ms : null,
-    uptime:    d => d.monitored ? (d.uptime || {}).h24 : null,
+    status: _urgency,
+    ip:     d => _ipNum(d.ip),
+    name:   d => (d.name || d.hostname || '').toLowerCase(),
+    uptime: d => d.monitored ? (d.uptime || {}).h24 : null,
   };
+  if (_sort.key && !_SORT_KEYS[_sort.key]) _sort = {key: null, dir: 1};   // saved sort for a removed column
 
   function setDeviceFilter(q) { _filter = q.trim().toLowerCase(); renderDevices(); }
 
-  // Click cycles ascending → descending → back to server order
+  // Click cycles ascending → descending → back to the default (problems first)
   function sortBy(key) {
     if (_sort.key !== key)    _sort = {key, dir: 1};
     else if (_sort.dir === 1) _sort = {key, dir: -1};
@@ -646,7 +702,7 @@
 
   function _sorted(list) {
     const val = _SORT_KEYS[_sort.key];
-    if (!val) return list;
+    if (!val) return [...list].sort((a, b) => _urgency(a) - _urgency(b) || _ipNum(a.ip) - _ipNum(b.ip));
     return [...list].sort((a, b) => {
       const x = val(a), y = val(b);
       const xn = x == null || x === '', yn = y == null || y === '';
@@ -656,7 +712,7 @@
   }
 
   function _updateSortHeaders() {
-    document.querySelectorAll('#device-table th[data-sort]').forEach(th => {
+    document.querySelectorAll('#device-table thead [data-sort]').forEach(th => {
       if (th.dataset.sort === _sort.key) th.setAttribute('aria-sort', _sort.dir === 1 ? 'ascending' : 'descending');
       else th.removeAttribute('aria-sort');
     });
@@ -665,14 +721,19 @@
   function renderDevices() {
     const tbody = document.getElementById('device-tbody');
     const matching = _devices.filter(_matchesFilter);
-    const visible = _sorted(_monitoredOnly ? matching.filter(d => d.monitored) : matching);
+    const ips = _infraKind ? _infraIps() : null;
+    const visible = _sorted(ips ? matching.filter(d => ips.has(d.ip))
+                                : _monitoredOnly ? matching.filter(d => d.monitored) : matching);
     _updateSortHeaders();
-    document.getElementById('device-count').textContent = _filter ? `${visible.length} of ${_devices.length}` : '';
+    renderInfra(visible.length);
+    document.getElementById('device-count').textContent = _filter || ips ? `${visible.length} of ${_devices.length}` : '';
 
-    if (!visible.length && _filter) {
+    if (!visible.length && ips) {
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${_filter ? 'No connected devices match your search' : 'No connected devices in the device list'}</td></tr>`;
+    } else if (!visible.length && _filter) {
       const hidden = matching.length;   // matches that "Monitored only" is hiding
       const td = document.createElement('td');
-      td.colSpan = 12;
+      td.colSpan = 7;
       td.textContent = `No devices match “${_filter}”` + (hidden ? ` — ${hidden} unmonitored ${hidden === 1 ? 'device matches' : 'devices match'}; turn off “Monitored only” to see ${hidden === 1 ? 'it' : 'them'}` : '');
       const tr = document.createElement('tr');
       tr.className = 'empty-row';
@@ -681,10 +742,10 @@
     } else if (!visible.length) {
       if (_monitoredOnly && _devices.length) {
         tbody.innerHTML =
-          `<tr class="empty-row"><td colspan="11">No monitored devices yet</td></tr>` +
+          `<tr class="empty-row"><td colspan="7">No monitored devices yet</td></tr>` +
           _devices.map(d => _rowHtml(d, true)).join('');
       } else {
-        tbody.innerHTML = `<tr class="empty-row"><td colspan="11">${_devices.length ? 'No monitored devices' : 'No devices yet — click Scan Now'}</td></tr>`;
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${_devices.length ? 'No monitored devices' : 'No devices yet — click Scan Now'}</td></tr>`;
       }
     } else {
       tbody.innerHTML = visible.map(d => _rowHtml(d, false)).join('');
@@ -702,13 +763,16 @@
   }
 
   async function loadDevices() {
-    try { _devices = await (await fetch('/api/devices')).json(); renderDevices(); setLive(true); } catch(_) { setLive(false); }
-  }
-
-  async function setMonitor(ip, on) {
-    await fetch(`/api/devices/${ip}`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({monitored:on})});
-    const d = _devices.find(d=>d.ip===ip); if (d) d.monitored = on;
-    renderDevices();
+    try {
+      const [devices, infra] = await Promise.all([
+        fetch('/api/devices').then(r => r.json()),
+        // The filter is optional: keep the last list if this one request fails
+        fetch('/api/infrastructure').then(r => r.ok ? r.json() : _infra).catch(() => _infra),
+      ]);
+      _devices = devices; _infra = infra;
+      if (_infraId && !_infra.some(u => u.id === _infraId)) _infraId = '';
+      renderDevices(); setLive(true);
+    } catch(_) { setLive(false); }
   }
 
   async function deleteDevice(ip) {
@@ -856,7 +920,8 @@
     try {
       const d = await (await fetch('/api/z2m_update_status')).json();
       if (d.log && d.log.length) {
-        const p = document.getElementById('z2m-progress'); if (p) p.style.display = 'block';
+        const p = document.getElementById('z2m-progress');
+        if (p) { p.style.display = 'block'; if (d.state === 'running') p.closest('details').open = true; }
         setMsg(d.message||''); setLog(d.log);
         if (d.state === 'running') { window._z2mUpdating = true; const b = document.getElementById('btn-z2m'); if (b) b.disabled = true; _resumePoller(); }
       }
@@ -923,6 +988,21 @@
   refreshPeerStatus();
   setInterval(refreshPeerStatus, 30000);
   {% endif %}
+
+  // ── Config sync with peer ──────────────────────────────────────────────
+  async function refreshSyncState() {
+    const pill = document.getElementById('sync-pill');
+    let d;
+    try { d = await (await fetch('/api/sync/compare')).json(); } catch(_) { return; }
+    pill.hidden = d.state === 'unconfigured';
+    const n = (d.settings || []).length + (d.devices || []).length;
+    document.getElementById('sync-dot').className = `peer-pill-dot ${ {in_sync: 'ok', different: 'warn', error: 'down'}[d.state] || ''}`;
+    document.getElementById('sync-label').textContent =
+      d.state === 'in_sync' ? 'Config in sync' : d.state === 'different' ? `Config differs (${n})` : 'Sync check failed';
+    pill.title = d.state === 'error' ? d.message : 'See sync details';
+  }
+  refreshSyncState();
+  setInterval(refreshSyncState, 60000);
 
   // ── Init ───────────────────────────────────────────────────────────────
   setInterval(loadDevices, {{ poll_interval }} * 1000);
