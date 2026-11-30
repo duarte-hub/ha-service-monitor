@@ -117,12 +117,9 @@
     .port-unknown::before { background:var(--muted); opacity:.5; }
     .port-add { color:var(--muted); font-size:var(--fs-xs); cursor:pointer; padding:2px 4px; }
     .port-add:hover { color:var(--primary); }
-    .sw-port-chip { display:inline-flex; align-items:center; gap:4px; font-size:var(--fs-xs);
-                    font-family:'SF Mono','Fira Code',monospace; border-radius:4px; padding:2px 7px;
-                    border:1px solid rgba(38,166,154,.3); background:rgba(38,166,154,.08); color:#4db6ac;
-                    cursor:default; white-space:nowrap; }
-    .sw-port-chip.has-err  { border-color:rgba(229,57,53,.4);  background:rgba(229,57,53,.1);  color:#ef9a9a; }
-    .sw-port-chip.has-disc { border-color:rgba(255,152,0,.35); background:rgba(255,152,0,.08); color:#ffb74d; }
+    .conn-main { font-size:var(--fs-md); }
+    .conn-sub  { font-size:var(--fs-xs); color:var(--muted); margin-top:2px; }
+    .conn-warn { color:var(--yellow); cursor:help; }
 
     /* ── Alert select ────────────────────────────────────────────────────── */
     .alert-sel { background:#23262f; border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:var(--fs-sm); padding:5px 6px; cursor:pointer; outline:none; width:150px; max-width:100%; }
@@ -560,78 +557,17 @@
     return `<select class="alert-sel ${_alertSelClass(mode)}" aria-label="Monitoring and alerts for ${d.ip}" onchange="setAlertMode('${d.ip}',this.value)">${options}</select>`;
   }
 
-  // Wireless interface name patterns (Aruba, Qualcomm Atheros, MediaTek, generic)
-  const _wifiPat = /^(ath|wlan|wifi|bss|vap|wl|ra|mon|dot11|ssid|mbss|ap\d)/i;
-
-  function _swPortCell(d) {
-    const _sp = d.switch_port;
-    // Backend already filters trunk ports; trust switch_port if present
-    const sp = _sp || null;
-    const spWireless = sp && (sp.is_wireless || _wifiPat.test(sp.if_name || ''));
-
-    // Priority 1: SNMP wireless (AP direct association via Bridge MIB)
-    if (spWireless) {
-      const swLabel = sp.switch_name || sp.switch_ip;
-      const tip = [`AP: ${swLabel}`, `Radio: ${sp.if_name}`, sp.if_alias ? `Alias: ${sp.if_alias}` : '']
-        .filter(Boolean).join(' | ').replace(/"/g, '&quot;');
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(171,71,188,.12);border-color:rgba(171,71,188,.3);color:#ce93d8">&#x25cb; ${swLabel}:${sp.if_name}</span>`;
-    }
-
-    // Priority 2: Meraki wireless (definitive AP association from Meraki cloud)
-    if (d.meraki_connection && !d.meraki_wired) {
-      const ssid = d.meraki_ssid ? ` ${d.meraki_ssid}` : '';
-      const tip  = [`AP: ${d.meraki_connection}`, d.meraki_ssid ? `SSID: ${d.meraki_ssid}` : '']
-        .filter(Boolean).join(' | ').replace(/"/g, '&quot;');
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(102,187,106,.12);border-color:rgba(102,187,106,.3);color:#81c784">&#x25cb; ${d.meraki_connection}${ssid}</span>`;
-    }
-
-    // Behind an access point: the switch only sees the port the AP is cabled to.
-    // Aruba Central's own Wi-Fi data, when present, is more specific.
-    if (sp && sp.via_ap && !(d.aruba_connection && !d.aruba_wired)) {
-      const tip = `Behind ${sp.via_ap}, which is on ${sp.switch_name || sp.switch_ip} port ${sp.if_name}. Worked out from the switch's address table.`;
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(171,71,188,.12);border-color:rgba(171,71,188,.3);color:#ce93d8">&#x25cb; via ${sp.via_ap}</span>`;
-    }
-
-    // Priority 3: SNMP wired switch port
-    if (sp && !sp.via_ap) {
-      const errs  = (sp.in_err  || 0) + (sp.out_err  || 0);
-      const discs = (sp.in_disc || 0) + (sp.out_disc || 0);
-      const cls   = errs ? 'has-err' : discs ? 'has-disc' : '';
-      const icon  = errs ? '⚠ ' : '';
-      const swLabel = sp.switch_name || sp.switch_ip;
-      const tip = [
-        `Switch: ${swLabel}`,
-        sp.if_alias ? `Alias: ${sp.if_alias}` : '',
-        errs  ? `Errors: ${errs}`  : '',
-        discs ? `Discards: ${discs}` : '',
-      ].filter(Boolean).join(' | ').replace(/"/g, '&quot;');
-      return `<span class="sw-port-chip ${cls}" title="${tip}">${icon}${swLabel}:${sp.if_name}</span>`;
-    }
-
-    // Priority 4: Aruba Central wireless
-    if (d.aruba_connection && !d.aruba_wired) {
-      const ssid = d.aruba_ssid ? ` ${d.aruba_ssid}` : '';
-      const tip  = [`AP: ${d.aruba_connection}`, d.aruba_ssid ? `SSID: ${d.aruba_ssid}` : '']
-        .filter(Boolean).join(' | ').replace(/"/g, '&quot;');
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(255,152,0,.12);border-color:rgba(255,152,0,.3);color:#ffb74d">&#x25cb; ${d.aruba_connection}${ssid}</span>`;
-    }
-
-    // Priority 5: Meraki wired switch port
-    if (d.meraki_connection) {
-      const port = d.meraki_port ? `:${d.meraki_port}` : '';
-      const tip  = [`Switch: ${d.meraki_connection}`, d.meraki_port ? `Port: ${d.meraki_port}` : '']
-        .filter(Boolean).join(' | ').replace(/"/g, '&quot;');
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(41,182,246,.12);border-color:rgba(41,182,246,.3);color:#4fc3f7">${d.meraki_connection}${port}</span>`;
-    }
-
-    // Priority 6: Aruba Central wired
-    if (d.aruba_connection) {
-      const port = d.aruba_port ? `:${d.aruba_port}` : '';
-      const tip  = `Switch: ${d.aruba_connection}${port ? ' | Port: ' + d.aruba_port : ''}`;
-      return `<span class="sw-port-chip" title="${tip}" style="background:rgba(255,152,0,.12);border-color:rgba(255,152,0,.3);color:#ffb74d">${d.aruba_connection}${port}</span>`;
-    }
-
-    return '<span style="color:var(--dim);font-size:.7rem">—</span>';
+  // Wi-Fi: access point and SSID. Wired: switch and port. The server decides which.
+  // `d` is the escaped copy made in _rowHtml, so values go straight into the HTML.
+  function _connectionCell(d) {
+    const c = d.connection;
+    if (!c) return '<span style="color:var(--dim)">—</span>';
+    let kind = 'Wired', detail = c.port ? `Port ${c.port}` : '';
+    if (c.type === 'wifi') { kind = 'Wi-Fi'; detail = c.ssid; }
+    if (c.type === 'via')  { kind = 'Behind AP'; detail = `${c.switch} port ${c.port}`; }
+    const warn = c.errors ? ` <span class="conn-warn" title="${c.errors} errors on this port">⚠</span>` : '';
+    return `<div class="conn-main">${c.device}${warn}</div>`
+      + `<div class="conn-sub">${[kind, detail].filter(Boolean).join(' · ')}</div>`;
   }
 
   function goDevice(ip) { window.location.href = '/device/' + ip; }
@@ -647,7 +583,7 @@
       <td class="c-device">${_nameCell(d)}<div class="dev-ip">${d.ip}${_roleTag(raw.ip)}</div></td>
       <td class="c-uptime">${_uptimeCell(d)}</td>
       <td class="c-ports">${_portsCell(d)}</td>
-      <td class="c-conn">${_swPortCell(d)}</td>
+      <td class="c-conn">${_connectionCell(d)}</td>
       <td class="c-alerts" onclick="event.stopPropagation()">${_alertsCell(d)}</td>
       <td class="c-del" onclick="event.stopPropagation()"><button class="btn-del" title="Remove" aria-label="Remove ${d.ip}" onclick="deleteDevice('${d.ip}')">✕</button></td>
     </tr>`;
@@ -703,7 +639,7 @@
   function _matchesFilter(d) {
     if (!_filter) return true;
     const f = d.features || {};
-    return [d.ip, d.name, d.hostname, d.mac, d.vendor, f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
+    return [d.ip, d.name, d.hostname, d.mac, d.vendor, d.connection?.device, d.connection?.ssid,f.snmp ? 'snmp' : '', f.onvif ? 'onvif' : '', ...(f.protocols || [])]
       .some(v => v && String(v).toLowerCase().includes(_filter));
   }
 

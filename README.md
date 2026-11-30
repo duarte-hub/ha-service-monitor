@@ -19,6 +19,10 @@ docker compose up -d
 
 Open `http://<host>:9099` in your browser.
 
+## Aruba Instant
+
+Farol can read the Wi-Fi client list (access point and SSID) from an Aruba Instant virtual controller. Enable the controller's REST API (`configure terminal`, `allow-rest-api`, `end`, `commit apply`), then enter its address and login under Settings → Connections. Once set, SNMP is only used for switches. The controller's certificate fingerprint is saved on first use; changing the address clears the saved password.
+
 ## Security
 
 - **No login:** anyone who can reach port `9099` can view and change everything, so only run Farol on a network you trust. Requests that other websites make through your browser are blocked.

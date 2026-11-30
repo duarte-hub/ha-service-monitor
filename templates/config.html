@@ -137,6 +137,28 @@
     </div>
   </div>
   <div class="sub">
+    <div class="sub-label">Aruba Instant (local controller)</div>
+    <div class="hint" style="margin-bottom:10px">Reads the Wi-Fi client list (access point and SSID) from your virtual controller, and stops using SNMP for access points. First enable its REST API: <code>configure terminal</code>, <code>allow-rest-api</code>, <code>end</code>, <code>commit apply</code>.</div>
+    <div class="grid3" style="margin-bottom:12px">
+      <div class="field" style="margin:0">
+        <label>Controller address</label>
+        <input type="text" id="aruba_instant_host" placeholder="Virtual controller IP">
+      </div>
+      <div class="field" style="margin:0">
+        <label>User name</label>
+        <input type="text" id="aruba_instant_user" autocomplete="off">
+      </div>
+      <div class="field" style="margin:0">
+        <label>Password</label>
+        <input type="password" id="aruba_instant_password" autocomplete="new-password">
+        <span class="show-pass" onclick="toggleVis('aruba_instant_password')">show</span>
+      </div>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="testArubaInstant()">Save and test</button>
+    <div class="hint" id="aruba-instant-result" role="status"></div>
+    <div class="hint">Farol has no login, so anyone who can open it can change these settings. Use a read-only account if the API accepts one. Changing the address clears the saved password.</div>
+  </div>
+  <div class="sub">
     <div class="sub-label">Aruba Central API</div>
     <div class="hint" style="margin-bottom:10px">Create an API Gateway token in Aruba Central → Account Home → Global Settings → API Gateway. Grants client-to-AP association data for all Aruba APs.</div>
     <div class="grid3" style="margin-bottom:12px">
@@ -494,7 +516,10 @@
       if (d.meraki_api_key) document.getElementById('meraki_api_key').placeholder = '(saved — enter to replace)';
       set('meraki_network_id',    d.meraki_network_id    || '');
       if (d.aruba_central_api_token) document.getElementById('aruba_central_api_token').placeholder = '(saved — enter to replace)';
-      set('aruba_central_api_url',          d.aruba_central_api_url          || '');
+      set('aruba_instant_host', d.aruba_instant_host || '');
+      set('aruba_instant_user', d.aruba_instant_user || '');
+      if (d.aruba_instant_password) document.getElementById('aruba_instant_password').placeholder = '(saved — enter to replace)';
+      set('aruba_central_api_url',         d.aruba_central_api_url          || '');
       set('aruba_central_poll_interval',    d.aruba_central_poll_interval    || '300');
       set('ha_poll_interval',     d.ha_poll_interval     || '30');
       set('meraki_poll_interval', d.meraki_poll_interval || '300');
@@ -578,11 +603,26 @@
     const k  = document.getElementById('meraki_api_key').value.trim(); if (k) payload.meraki_api_key = k;
     const n  = val('meraki_network_id');            if (n)  payload.meraki_network_id       = n;
     const at = document.getElementById('aruba_central_api_token').value.trim(); if (at) payload.aruba_central_api_token = at;
+    payload.aruba_instant_host = val('aruba_instant_host').trim();
+    payload.aruba_instant_user = val('aruba_instant_user').trim();
+    const ip = val('aruba_instant_password'); if (ip) payload.aruba_instant_password = ip;
     await post(payload);
+    if (ip) { set('aruba_instant_password', ''); document.getElementById('aruba_instant_password').placeholder = '(saved — enter to replace)'; }
     if (payload.ha_token)               { document.getElementById('ha_token').value = '';               document.getElementById('ha_token').placeholder               = '(saved — enter to replace)'; }
     if (payload.meraki_api_key)         { document.getElementById('meraki_api_key').value = '';         document.getElementById('meraki_api_key').placeholder         = '(saved — enter to replace)'; }
     if (payload.aruba_central_api_token){ document.getElementById('aruba_central_api_token').value = ''; document.getElementById('aruba_central_api_token').placeholder = '(saved — enter to replace)'; }
     flash('connections-status', 'Saved', 'ok');
+  }
+  async function testArubaInstant() {
+    const out = document.getElementById('aruba-instant-result');
+    out.textContent = 'Saving and connecting…';
+    try {
+      await saveConnections();
+      const d = await (await fetch('/api/aruba_instant/test', {method:'POST'})).json();
+      out.textContent = d.ok
+        ? `✓ ${d.clients} Wi-Fi clients. Access points: ${d.aps.join(', ') || 'none listed'}.`
+        : `✗ ${d.error}`;
+    } catch (e) { out.textContent = '✗ ' + e.message; }
   }
   async function fetchMerakiNetworks() {
     const key = document.getElementById('meraki_api_key').value.trim();

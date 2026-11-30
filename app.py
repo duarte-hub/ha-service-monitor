@@ -35,11 +35,12 @@ from waitress import serve
 from flask import Flask, render_template, jsonify, request, redirect
 
 import security
+import aruba_instant
 
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -952,6 +953,14 @@ def _aruba_snmp_snr(switch_ip: str, community: str, snmp_port: int = 161) -> dic
 def _bridge_scan_all() -> None:
     """Run IF-MIB + Bridge MIB scan for every configured SNMP switch/AP."""
     switches = list(SNMP_SWITCHES)
+    if ARUBA_INSTANT_HOST:
+        # Access points come from the Instant controller, so only switches are read by SNMP.
+        # Old AP entries are removed so the switches' own entries can take their place.
+        ap_ips = {sw.get("ip") for sw in switches if sw.get("type") == "ap"}
+        with _mac_port_lock:
+            for mac in [m for m, e in _mac_to_port.items() if e.get("switch_ip") in ap_ips]:
+                del _mac_to_port[mac]
+        switches = [sw for sw in switches if sw.get("type") != "ap"]
     if not switches:
         return
     log.info("Bridge scan: starting sweep of %d device(s)", len(switches))
@@ -2536,6 +2545,120 @@ def _aruba_central_poller_loop() -> None:
         time.sleep(ARUBA_CENTRAL_POLL_INTERVAL)
 
 # ---------------------------------------------------------------------------
+# Aruba Instant (local virtual controller): the source of truth for its Wi-Fi clients
+# ---------------------------------------------------------------------------
+ARUBA_INSTANT_HOST:     str = ""
+ARUBA_INSTANT_USER:     str = ""
+ARUBA_INSTANT_PASSWORD: str = ""
+_INSTANT_INTERVAL = 60      # seconds between polls
+_INSTANT_STALE = 300        # after this long without a good poll, stop trusting the list
+_instant: dict = {"host": "", "clients": {}, "aps": [], "ts": 0.0, "error": ""}
+_instant_lock = threading.Lock()
+_instant_poll_lock = threading.Lock()
+
+
+def _instant_fresh() -> bool:
+    return bool(ARUBA_INSTANT_HOST) and _instant["host"] == ARUBA_INSTANT_HOST \
+        and time.time() - _instant["ts"] < _INSTANT_STALE
+
+
+def _instant_client(d: dict) -> dict | None:
+    """The controller's entry for a device, matched by MAC (or by IP if we have no MAC)."""
+    if not _instant_fresh():
+        return None
+    clients = _instant["clients"]
+    mac = (d.get("mac") or "").lower()
+    if mac:
+        return clients.get(mac)
+    return next((c for c in clients.values() if c["ip"] and c["ip"] == d.get("ip")), None)
+
+
+def _instant_covers(name: str, ip: str) -> bool:
+    """True if this access point's Wi-Fi clients are in the controller's list."""
+    return _instant_fresh() and any(
+        (ip and ap["ip"] == ip) or ap["name"].lower() == (name or "").lower() for ap in _instant["aps"])
+
+
+def _poll_aruba_instant() -> dict:
+    global _instant
+    host, user, password = ARUBA_INSTANT_HOST, ARUBA_INSTANT_USER, ARUBA_INSTANT_PASSWORD
+    if not (host and user and password):
+        return {"ok": False, "error": "Enter the controller address, user name and password, then Save"}
+    with _instant_poll_lock:
+        try:
+            with _db_conn() as conn:
+                row = conn.execute("SELECT value FROM kv WHERE key='aruba_instant_pin'").fetchone()
+            pin = json.loads(row[0]) if row else {}
+            data = aruba_instant.fetch(host, user, password,
+                                       pin.get("fingerprint", "") if pin.get("host") == host else "")
+            with _db_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('aruba_instant_pin', ?)",
+                             (json.dumps({"host": host, "fingerprint": data["fingerprint"]}),))
+        except Exception as e:
+            # Only InstantError text is known to be free of credentials and session IDs
+            message = str(e) if isinstance(e, aruba_instant.InstantError) else f"Unexpected {type(e).__name__}"
+            if _instant["error"] != message:
+                log.warning("Aruba Instant: %s", message)
+            _instant = {**_instant, "error": message}
+            return {"ok": False, "error": message}
+    with _instant_lock:
+        _instant = {"host": host, "clients": {c["mac"]: c for c in data["clients"]},
+                    "aps": data["aps"], "ts": time.time(), "error": ""}
+    log.info("Aruba Instant: %d clients on %d access points", len(data["clients"]), len(data["aps"]))
+    return {"ok": True, "clients": len(data["clients"]), "aps": [a["name"] for a in data["aps"]]}
+
+
+def _aruba_instant_poller_loop() -> None:
+    while True:
+        if ARUBA_INSTANT_HOST and ARUBA_INSTANT_PASSWORD:
+            try:
+                _poll_aruba_instant()
+            except Exception as e:
+                log.warning("Aruba Instant poll failed: %s", type(e).__name__)
+        time.sleep(_INSTANT_INTERVAL)
+
+
+def _connection(d: dict, port: dict | None) -> dict | None:
+    """How a device is connected: Wi-Fi (AP + SSID) or wired (switch + port).
+
+    An access point's or cloud's own Wi-Fi list wins over a switch's address table,
+    which also contains every Wi-Fi client behind the port an AP is cabled to.
+    """
+    def _wifi(device, ssid=""):
+        return {"type": "wifi", "device": device, "ssid": ssid or ""}
+
+    client = _instant_client(d)
+    if client:
+        return _wifi(client["ap"], client["ssid"])
+    for source in ("meraki", "aruba"):
+        if d.get(f"{source}_connection") and not d.get(f"{source}_wired"):
+            return _wifi(d[f"{source}_connection"], d.get(f"{source}_ssid"))
+    if port:
+        if port.get("is_wireless"):
+            name = port.get("if_name") or ""
+            return _wifi(port.get("switch_name") or port.get("switch_ip"),
+                         "" if re.fullmatch(r"wifi|radio\d+", name) else name)
+        if port.get("via_ap") and not port.get("via_ap_covered"):
+            # Behind an AP whose client list we don't have: Wi-Fi or cable, we can't tell
+            return {"type": "via", "device": port["via_ap"],
+                    "switch": port.get("switch_name") or port.get("switch_ip"), "port": port.get("if_name")}
+        return {"type": "wired", "device": port.get("switch_name") or port.get("switch_ip"),
+                "port": port.get("if_name") or "",
+                "errors": (port.get("in_err") or 0) + (port.get("out_err") or 0)}
+    for source in ("meraki", "aruba"):
+        if d.get(f"{source}_connection"):
+            return {"type": "wired", "device": d[f"{source}_connection"], "port": d.get(f"{source}_port") or ""}
+    return None
+
+
+@app.route("/api/aruba_instant/test", methods=["POST"])
+def api_aruba_instant_test():
+    # Uses saved settings only, so a request can't point the saved password somewhere else
+    result = _poll_aruba_instant()
+    return jsonify(result), 200 if result["ok"] else 400
+
+
+# ---------------------------------------------------------------------------
 # Runtime config overlay (persisted to disk, overrides env vars at runtime)
 # ---------------------------------------------------------------------------
 _CONFIG_PATH = os.environ.get("CONFIG_PATH", "/data/monitor_config.json")
@@ -2596,6 +2719,10 @@ _CONFIG_FIELDS = {
     "alert_role":             {"label": "Alert role",                      "default": "standalone"},
     "auto_sync_peer":         {"label": "Auto-sync to peer on change",     "default": "false"},
     "sync_key":               {"label": "Sync key (same on both instances)", "default": "", "secret": True},
+    # Aruba Instant local API
+    "aruba_instant_host":     {"label": "Aruba Instant controller address", "default": ""},
+    "aruba_instant_user":     {"label": "Aruba Instant user name",          "default": ""},
+    "aruba_instant_password": {"label": "Aruba Instant password",           "default": "", "secret": True},
 }
 
 def _load_config() -> dict:
@@ -2704,8 +2831,12 @@ def _apply_config(data: dict) -> None:
     if "port_interval"          in data: PORT_INTERVAL          = max(5, int(data["port_interval"]   or 30))
     if "port_confirms"          in data: PORT_CONFIRMS          = max(1, int(data["port_confirms"]   or 1))
     if "service_confirms"       in data: SERVICE_CONFIRMS       = max(1, int(data["service_confirms"] or 1))
+    global ARUBA_INSTANT_HOST, ARUBA_INSTANT_USER, ARUBA_INSTANT_PASSWORD
+    if "aruba_instant_host"     in data: ARUBA_INSTANT_HOST     = str(data["aruba_instant_host"] or "").strip()
+    if "aruba_instant_user"     in data: ARUBA_INSTANT_USER     = data["aruba_instant_user"]     or ""
+    if "aruba_instant_password" in data: ARUBA_INSTANT_PASSWORD = data["aruba_instant_password"] or ""
     global SYNC_KEY
-    if "sync_key"               in data: SYNC_KEY               = data["sync_key"] or os.environ.get("SYNC_KEY", "")
+    if "sync_key"              in data: SYNC_KEY               = data["sync_key"] or os.environ.get("SYNC_KEY", "")
     if "peer_url"               in data: PEER_URL              = data["peer_url"]                 or ""
     if "alert_role"             in data: ALERT_ROLE             = data["alert_role"]               or "standalone"
     if "auto_sync_peer"         in data: AUTO_SYNC_PEER         = str(data["auto_sync_peer"]).lower() in ("true", "1", "yes")
@@ -3432,6 +3563,7 @@ def api_devices():
         mac = (dev.get("mac") or "").lower()
         if mac and mac in port_snap:
             dev["switch_port"] = port_snap[mac]
+        dev["connection"] = _connection(dev, dev.get("switch_port"))
         result.append(dev)
     return jsonify(result)
 
@@ -3449,6 +3581,7 @@ def api_device_get(ip):
         port_info = _port_map().get(mac)
         if port_info:
             dev["switch_port"] = port_info
+    dev["connection"] = _connection(dev, dev.get("switch_port"))
     return jsonify(dev)
 
 
@@ -4434,6 +4567,8 @@ def _clean_config(data: dict) -> tuple[dict, list]:
                     ok = security.is_http_url(value)
                 elif key == "scan_ports":
                     ok = security.is_port_spec(value)
+                elif key == "aruba_instant_host":
+                    ok = security.is_host(str(value).strip())
                 elif key == "mqtt_probe_host":
                     ok = security.is_host(value)
                 elif key == "meraki_network_id":
@@ -4462,6 +4597,10 @@ def api_config():
         if bad:
             return jsonify({"ok": False, "error": "Invalid value for: " + ", ".join(bad)}), 400
         with _config_lock:
+            # There's no login, so never let a changed address receive the saved password
+            new_host = str(data.get("aruba_instant_host", ARUBA_INSTANT_HOST)).strip()
+            if new_host != ARUBA_INSTANT_HOST and "aruba_instant_password" not in data:
+                data["aruba_instant_password"] = ""
             _runtime_config.update(data)
             _save_config(_runtime_config)
             _apply_config(_runtime_config)
@@ -4486,9 +4625,16 @@ def _port_map() -> dict:
     """
     with _mac_port_lock:
         snap = dict(_mac_to_port)
+    if ARUBA_INSTANT_HOST:   # ignore anything still stored from SNMP scans of access points
+        ap_ips = {sw.get("ip") for sw in SNMP_SWITCHES if sw.get("type") == "ap"}
+        snap = {mac: e for mac, e in snap.items() if e.get("switch_ip") not in ap_ips}
 
     units = {sw["ip"]: (sw.get("name") or sw["ip"], "ap" if sw.get("type") == "ap" else "switch")
              for sw in SNMP_SWITCHES if sw.get("ip")}
+    if _instant_fresh():
+        for ap in _instant["aps"]:
+            if ap["ip"]:
+                units.setdefault(ap["ip"], (ap["name"], "ap"))
     meraki = {mac: info for mac, info in _meraki_net_macs.items() if info.get("type") in ("ap", "switch")}
     with _devices_lock:
         known = {}   # mac → (name, kind, ip) of every access point and switch we can identify
@@ -4511,7 +4657,8 @@ def _port_map() -> dict:
             continue
         ap_mac, (name, kind, ip) = found[0]
         if kind == "ap" and mac != ap_mac:
-            snap[mac] = {**entry, "via_ap": name, "via_ap_ip": ip}
+            snap[mac] = {**entry, "via_ap": name, "via_ap_ip": ip,
+                         "via_ap_covered": _instant_covers(name, ip)}
     return snap
 
 
@@ -4551,7 +4698,7 @@ def _build_switchmap() -> list:
         meraki_conn = d.get("meraki_connection") or ""
         aruba_conn  = d.get("aruba_connection") or ""
         is_meraki_wireless = meraki_conn and not d.get("meraki_wired", False)
-        if is_meraki_wireless or aruba_conn:
+        if is_meraki_wireless or aruba_conn or _instant_client(d):
             wireless_macs.add(mac)
 
     for mac, port_info in mac_snap.items():
@@ -4561,7 +4708,9 @@ def _build_switchmap() -> list:
             continue  # AP/switch's own interface MAC (BSSID, management NIC, etc.)
         sw_ip   = port_info.get("switch_ip", "")
         sw_name = port_info.get("switch_name") or sw_ip
-        via_ap  = port_info.get("via_ap")
+        # On an AP's uplink but absent from the controller's Wi-Fi list means wired
+        shared  = port_info.get("via_ap") if port_info.get("via_ap_covered") else ""
+        via_ap  = None if shared else port_info.get("via_ap")
         # Behind an AP: list under the AP, with no port actions, because bouncing or
         # disabling that switch port would cut off the AP and everything behind it
         is_wl   = bool(port_info.get("is_wireless") or via_ap)
@@ -4579,7 +4728,7 @@ def _build_switchmap() -> list:
             "vendor":         dev.get("vendor") or ""                         if dev else "",
             "status":         dev.get("status") or ""                         if dev else "",
             "port":           f"via {sw_name} {port_info.get('if_name') or ''}" if via_ap else port_info.get("if_name") or "",
-            "port_alias":     "" if via_ap else port_info.get("if_alias") or "",
+            "port_alias":     "" if via_ap else f"{shared} is on this port" if shared else port_info.get("if_alias") or "",
             "is_wireless":    is_wl,
             "port_mac_count": port_info.get("port_mac_count", 1),
             "rssi":           port_info.get("rssi_est"),
@@ -4587,7 +4736,8 @@ def _build_switchmap() -> list:
             "snr":            port_info.get("snr"),
             "speed":          port_info.get("speed"),
             "wifi_cap":       None,
-            "if_idx":         port_info.get("if_idx"),
+            # No port actions on an AP's uplink: they would cut off the AP too
+            "if_idx":         None if shared else port_info.get("if_idx"),
             "switch_ip":      sw_ip,
         })
 
@@ -4595,7 +4745,12 @@ def _build_switchmap() -> list:
         mac         = (d.get("mac") or "").lower().strip()
         meraki_conn = d.get("meraki_connection") or ""
         aruba_conn  = d.get("aruba_connection") or ""
-        if meraki_conn and not d.get("meraki_wired", False):
+        client      = _instant_client(d)
+        if client:
+            ap_ip = next((a["ip"] for a in _instant["aps"] if a["name"] == client["ap"]), "")
+            grp = _get_or_create(f"instant:{client['ap']}", client["ap"], "ap", ap_ip)
+            sig = {"rssi": None, "snr": client["snr"], "speed": client["speed"], "wifi_cap": None}
+        elif meraki_conn and not d.get("meraki_wired", False):
             grp = _get_or_create(f"meraki:{meraki_conn}", meraki_conn, "ap", "")
             sig = {"rssi": d.get("meraki_rssi"), "snr": d.get("meraki_snr"),
                    "speed": d.get("meraki_speed"),
@@ -4652,6 +4807,10 @@ def api_infrastructure():
     for info in _meraki_net_macs.values():
         if info.get("type") in ("ap", "switch") and (info.get("name") or info.get("ip")):
             _unit(info.get("name") or info["ip"], info["type"], info.get("ip") or "")
+
+    if _instant_fresh():
+        for ap in _instant["aps"]:
+            _unit(ap["name"], "ap", ap["ip"])
 
     for group in _build_switchmap():
         unit = _unit(group["name"], group["type"], group["ip"])
@@ -5048,7 +5207,8 @@ if __name__ == "__main__":
     threading.Thread(target=_snmp_poller_loop,        daemon=True, name="snmp-poller").start()
     threading.Thread(target=_meraki_api_poller_loop,  daemon=True, name="meraki-api-poller").start()
     threading.Thread(target=_aruba_central_poller_loop, daemon=True, name="aruba-central-poller").start()
-    threading.Thread(target=_peer_health_loop,        daemon=True, name="peer-health").start()
+    threading.Thread(target=_aruba_instant_poller_loop, daemon=True, name="aruba-instant").start()
+    threading.Thread(target=_peer_health_loop,       daemon=True, name="peer-health").start()
     threading.Thread(target=_primary_peer_check_loop, daemon=True, name="peer-check").start()
     threading.Thread(target=_feature_probe_loop,      daemon=True, name="feature-probe").start()
     threading.Thread(target=_mdns_listen_loop,        daemon=True, name="mdns-listener").start()
