@@ -22,6 +22,7 @@ _TIMEOUT = 15          # connecting
 _READ_TIMEOUT = 90     # a busy controller can take well over 15 s to answer
 _BUSY_RETRIES = 8      # it serves one API request at a time
 _BUSY_WAIT = 5
+_REFUSED_RETRIES = 2
 
 
 class InstantError(Exception):
@@ -36,6 +37,16 @@ class _PinnedAdapter(HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
         kwargs["assert_fingerprint"] = self._fingerprint   # checked before anything is sent
         super().init_poolmanager(*args, **kwargs)
+
+
+def _reason(reply: dict, sid: str) -> str:
+    """The controller's own explanation, with the session ID removed."""
+    parts = []
+    for key, value in reply.items():
+        if key.lower() in ("status", "status-code", "message", "error message", "error", "command output") \
+                and str(value).strip():
+            parts.append(f"{key}: {' '.join(str(value).split())}")
+    return "; ".join(parts).replace(sid, "…")[:220] or "no reason given"
 
 
 def server_fingerprint(host: str, port: int) -> str:
@@ -144,18 +155,27 @@ def fetch(host: str, username: str, password: str, fingerprint: str = "", port: 
 
         def _show(command: str) -> str:
             # The API wants spaces as %20, so build the query string by hand
-            reply = _call(command, "GET", f"{base}/rest/show-cmd?iap_ip_addr={quote(address)}"
-                                 f"&cmd={quote(command)}&sid={quote(str(sid))}")
-            if str(reply.get("Status", "")).lower() != "success":
-                raise InstantError(f"The controller refused '{command}'")
-            return reply.get("Command output", "")
+            for attempt in range(_REFUSED_RETRIES + 1):
+                reply = _call(command, "GET", f"{base}/rest/show-cmd?iap_ip_addr={quote(address)}"
+                                              f"&cmd={quote(command)}&sid={quote(str(sid))}")
+                if str(reply.get("Status", "")).lower() == "success":
+                    return reply.get("Command output", "")
+                if attempt < _REFUSED_RETRIES:   # refusals have been seen to come and go
+                    time.sleep(_BUSY_WAIT)
+            raise InstantError(f"The controller refused '{command}' ({_reason(reply, str(sid))})")
 
         client_text = _show("show clients")
         clients = parse_clients(client_text)
         count = re.search(r"Number of Clients\s*:\s*(\d+)", client_text)
         if count and int(count.group(1)) and not clients:
             raise InstantError("Connected, but couldn't read the client table in this firmware's format")
-        return {"clients": clients, "aps": parse_aps(_show("show aps")), "fingerprint": fingerprint}
+        # The client list is what matters; losing the AP list must not throw it away
+        aps_error = ""
+        try:
+            aps = parse_aps(_show("show aps"))
+        except InstantError as e:
+            aps, aps_error = [], str(e)
+        return {"clients": clients, "aps": aps, "aps_error": aps_error, "fingerprint": fingerprint}
     finally:
         try:   # Instant allows few sessions, so always release ours
             _call("logout", "POST", f"{base}/rest/logout", json={"sid": sid})

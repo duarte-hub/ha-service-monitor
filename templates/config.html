@@ -621,6 +621,7 @@
       const d = await (await fetch('/api/aruba_instant/test', {method:'POST'})).json();
       out.textContent = d.ok
         ? `✓ ${d.clients} Wi-Fi clients. Access points: ${d.aps.join(', ') || 'none listed'}.`
+          + (d.warning ? ` The access point list may be incomplete: ${d.warning}` : '')
         : `✗ ${d.error}`;
     } catch (e) { out.textContent = '✗ ' + e.message; }
   }

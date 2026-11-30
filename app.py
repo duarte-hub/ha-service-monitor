@@ -40,7 +40,7 @@ import aruba_instant
 # ---------------------------------------------------------------------------
 # Version
 # ---------------------------------------------------------------------------
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 
 # ---------------------------------------------------------------------------
 # Configuration (all via environment variables)
@@ -2607,10 +2607,17 @@ def _poll_aruba_instant() -> dict:
             _instant = {**_instant, "error": message}
             return {"ok": False, "error": message}
     with _instant_lock:
+        aps, warning = data["aps"], data.get("aps_error", "")
+        if warning:
+            # Keep the last full list; without one, use the APs named by the clients
+            aps = (_instant["aps"] if _instant["host"] == host else []) or [
+                {"name": name, "ip": ""} for name in sorted({c["ap"] for c in data["clients"] if c["ap"]})]
+            if _instant["error"] != warning:
+                log.warning("Aruba Instant: %s", warning)
         _instant = {"host": host, "clients": {c["mac"]: c for c in data["clients"]},
-                    "aps": data["aps"], "ts": time.time(), "error": ""}
-    log.info("Aruba Instant: %d clients on %d access points", len(data["clients"]), len(data["aps"]))
-    return {"ok": True, "clients": len(data["clients"]), "aps": [a["name"] for a in data["aps"]]}
+                    "aps": aps, "ts": time.time(), "error": warning}
+    log.info("Aruba Instant: %d clients on %d access points", len(data["clients"]), len(aps))
+    return {"ok": True, "clients": len(data["clients"]), "aps": [a["name"] for a in aps], "warning": warning}
 
 
 def _aruba_instant_poller_loop() -> None:
