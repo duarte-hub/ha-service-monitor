@@ -4,7 +4,6 @@ import ipaddress
 import logging
 import os
 import re
-import secrets
 import threading
 import time
 from urllib.parse import urlsplit
@@ -19,7 +18,7 @@ _PUBLIC_PATHS = {"/api/health"}          # Docker healthcheck and peer failover
 _LOCAL_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal")
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
-_FAIL_LIMIT = 10        # failed logins per client…
+_FAIL_LIMIT = 10        # wrong sync keys per client…
 _FAIL_WINDOW = 300      # …in this many seconds
 _failures: dict = {}
 _failures_lock = threading.Lock()
@@ -127,7 +126,7 @@ def _same_origin() -> bool:
     origin = request.headers.get("Origin")
     if origin:
         return urlsplit(origin).netloc.lower() == request.host.lower()
-    return True  # not a browser (curl, scripts); these have no ambient credentials
+    return True  # not a browser (curl, scripts), so no other website is involved
 
 
 def _matches(supplied: str, expected: str) -> bool:
@@ -150,37 +149,7 @@ def _record_failure(client: str) -> None:
         _failures.setdefault(client, []).append(time.monotonic())
 
 
-def load_password(data_dir: str) -> str:
-    """FAROL_PASSWORD if set, otherwise a random password kept in the data directory."""
-    password = os.environ.get("FAROL_PASSWORD", "")
-    if password:
-        return password
-    path = os.path.join(data_dir, "auth_password")
-    try:
-        with open(path) as fh:
-            password = fh.read().strip()
-        if password:
-            print(f"Farol login: password is stored in {path}", flush=True)
-            return password
-    except FileNotFoundError:
-        pass
-    password = secrets.token_urlsafe(18)
-    try:
-        os.makedirs(data_dir, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            fh.write(password + "\n")
-        where = f"saved to {path}"
-    except OSError as e:
-        where = f"NOT saved ({e}); it will change on restart"
-    # print(), not log(): keeps the password out of the in-app log viewer
-    print(f"Farol login: generated password {password} ({where})", flush=True)
-    return password
-
-
-def init_app(app, data_dir: str, get_sync_key) -> None:
-    username = os.environ.get("FAROL_USERNAME", "admin")
-    password = load_password(data_dir)
+def init_app(app, get_sync_key) -> None:
     extra_hosts = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
@@ -191,12 +160,12 @@ def init_app(app, data_dir: str, get_sync_key) -> None:
         if not host_allowed(request.host, extra_hosts):
             log.warning("Rejected request for unknown host %r", request.host)
             return Response("Unknown hostname. Add it to the ALLOWED_HOSTS environment variable.", 403)
-        client = request.remote_addr or "?"
-        if _throttled(client):
-            return Response("Too many failed attempts. Try again in a few minutes.", 429)
 
-        # Instance-to-instance sync uses its own key, never the browser login
+        # Instance-to-instance sync is authenticated by its own shared key
         if request.path in _SYNC_PATHS:
+            client = request.remote_addr or "?"
+            if _throttled(client):
+                return Response("Too many failed attempts. Try again in a few minutes.", 429)
             key, supplied = get_sync_key(), request.headers.get(SYNC_HEADER, "")
             if key and supplied and _matches(supplied, key):
                 return None
@@ -204,13 +173,6 @@ def init_app(app, data_dir: str, get_sync_key) -> None:
                 _record_failure(client)
             return jsonify({"ok": False, "error": "Missing or wrong sync key"}), 401
 
-        auth = request.authorization
-        if not (auth and auth.type == "basic"
-                and _matches(auth.username or "", username)
-                and _matches(auth.password or "", password)):
-            if auth:
-                _record_failure(client)
-            return Response("Login required", 401, {"WWW-Authenticate": 'Basic realm="Farol"'})
         if request.method not in _SAFE_METHODS and not _same_origin():
             return jsonify({"ok": False, "error": "Cross-site request blocked"}), 403
         return None

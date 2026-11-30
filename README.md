@@ -17,15 +17,14 @@ A lightweight Docker container that monitors Home Assistant add-ons and network 
 docker compose up -d
 ```
 
-Open `http://<host>:9099` in your browser and log in.
+Open `http://<host>:9099` in your browser.
 
 ## Security
 
-- **Login:** every page and API call needs a username and password (`FAROL_USERNAME`, default `admin`, and `FAROL_PASSWORD`). If no password is set, one is generated on first start, printed in the container log (`docker logs <container>`) and saved to `/data/auth_password`. Only `/api/health` is open.
+- **No login:** anyone who can reach port `9099` can view and change everything, so only run Farol on a network you trust. Requests that other websites make through your browser are blocked.
 - **Hostnames:** IP addresses, single-word names and `.local`, `.lan`, `.home.arpa` and `.internal` names work. List any other hostname (such as a reverse proxy domain) in `ALLOWED_HOSTS`.
-- **Scripts:** anything that calls the API, such as a Home Assistant REST sensor, must send the login (basic authentication).
 - **Sync:** set the same long random sync key on both instances (Settings → Sync, or `SYNC_KEY`).
-- **Network:** Farol serves plain HTTP, so keep it on a trusted network or put it behind an HTTPS reverse proxy. It can control switch ports and, if the Docker socket is mounted, the Docker host. Do not expose it to the internet.
+- **Network:** Farol serves plain HTTP, so keep it on a trusted network or put it behind a reverse proxy that adds HTTPS and a login. It can control switch ports and, if the Docker socket is mounted, the Docker host. Do not expose it to the internet.
 
 ## Configuration
 

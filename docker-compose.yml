@@ -10,9 +10,7 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      # === LOGIN ===
-      FAROL_USERNAME: "${FAROL_USERNAME:-admin}"
-      FAROL_PASSWORD: "${FAROL_PASSWORD:-}"   # empty → generated, see README
+      # === SECURITY ===
       SYNC_KEY: "${SYNC_KEY:-}"               # same on both instances
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"     # e.g. farol.example.com
 

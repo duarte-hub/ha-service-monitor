@@ -109,7 +109,7 @@ def _set_verbose(enabled: bool) -> None:
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 SYNC_KEY: str = os.environ.get("SYNC_KEY", "")   # shared secret for instance-to-instance sync
-security.init_app(app, os.path.dirname(os.environ.get("DB_PATH", "/data/farol.db")), lambda: SYNC_KEY)
+security.init_app(app, lambda: SYNC_KEY)
 
 # Shared state
 monitor_state = {
